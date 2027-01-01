@@ -1,0 +1,22 @@
+"""Plugin manifest for the accounting module."""
+
+from core.kernel import ModuleManifest
+
+MANIFEST = ModuleManifest(
+    name="accounting",
+    label="Accounting",
+    icon="account_balance",
+    route_prefix="/accounting",
+    permissions=(
+        "accounting:account:read",
+        "accounting:account:write",
+        "accounting:journal:read",
+        "accounting:journal:post",
+    ),
+    event_subscribers={
+        "master_data.item.created": "modules.accounting.events.handle_item_created",
+        "master_data.partner.created": "modules.accounting.events.handle_partner_created",
+    },
+    pg_models_module="modules.accounting.models_pg",
+    mongo_documents_module="modules.accounting.models_mongo",
+)
