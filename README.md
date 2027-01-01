@@ -2,7 +2,7 @@
 
 **Coreloom** is a 100% Python unified business application suite built as a **modular monolith** (Core Kernel + pluggable domain modules).
 
-It includes foundational core services and four connected business modules (`master_data`, `accounting`, `sales`, and `crm`), and is designed to grow over time into a broad suite of business applications—such as **Master Data, Accounting, Sales, CRM, Inventory, Purchasing, HR & Payroll, Reporting, and more**—all running inside a single, cohesive, config-driven platform.
+It includes foundational core services and five connected business modules (`master_data`, `accounting`, `sales`, `crm`, and `inventory`), and is designed to grow over time into a broad suite of business applications—such as **Master Data, Accounting, Sales, CRM, Inventory, Purchasing, HR & Payroll, Reporting, and more**—all running inside a single, cohesive, config-driven platform.
 
 ---
 
@@ -16,15 +16,18 @@ It includes foundational core services and four connected business modules (`mas
   ```text
   master_data ──(master_data.item.created / partner.created)──► sales Mongo projections (items + customer/both)
                                                             ├──► accounting Mongo projections (default GL accounts)
-                                                            └──► crm Mongo projections (customer/both partners)
+                                                            ├──► crm Mongo projections (customer/both partners)
+                                                            └──► inventory tracked stock SKUs (products only)
   sales ──(Confirm & Invoice → sales.order.invoiced)───────────► accounting auto-posts balanced double-entry journal
                                                                    (DR 1200 AR / CR 4000 Product / CR 4100 Service)
-                                                            └──► crm logs order revenue + linked lead timeline event
-  crm ──(Mark Won → crm.lead.won)──────────────────────────────► core_outbox_events (ready for downstream modules)
+                                                            ├──► crm logs order revenue + linked lead timeline event
+                                                            └──► inventory idempotently deducts product stock
+  crm ──(Mark Won → crm.lead.won)──────────────────────────────► core_outbox_events
+  inventory ──(Receipt / Adjust / Issue)───────────────────────► inventory.stock.adjusted & inventory.stock.low
   ```
 - **Polyglot Persistence:**
-  - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data—tenants, users, RBAC, catalog items/partners, sales orders, CRM leads, double-entry financial ledgers, and `core_outbox_events`.
-  - **MongoDB 9** (`PyMongo Async` + `Beanie`): Flexible/nested records—dynamic item/partner attributes, order notes/metadata, CRM activity timelines, event-synced read projections, and bounded audit snapshots.
+  - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data—tenants, users, RBAC, catalog items/partners, sales orders, CRM leads, stock balances & movements, double-entry financial ledgers, and `core_outbox_events`.
+  - **MongoDB 9** (`PyMongo Async` + `Beanie`): Flexible/nested records—dynamic item/partner attributes, order notes/metadata, CRM activity timelines, warehouse/bin metadata, event-synced read projections, and bounded audit snapshots.
   - **Consistency:** Transactional Outbox Pattern in PostgreSQL with `LISTEN`/`NOTIFY` wake-ups and polling fallback. No distributed 2PC.
   - **Universal IDs:** Python 3.14 native `uuid.uuid7()` across both PostgreSQL and MongoDB.
 - **100% Python Stack:**
@@ -43,7 +46,8 @@ It includes foundational core services and four connected business modules (`mas
 | **Accounting** (`accounting`) | Ready | Chart of accounts, balanced double-entry journals, live trial balance, MongoDB projections, auto-posts `sales.order.invoiced` invoices, `/accounting` UI |
 | **Sales** (`sales`) | Ready | Draft sales orders from synced `master_data` projections, MongoDB order details, one-click invoicing emitting `sales.order.invoiced`, `/sales` UI |
 | **CRM** (`crm`) | Ready | Lead pipeline (`new` → `qualified` → `proposal` → `won`/`lost`), MongoDB activity timelines, emits `crm.lead.won`, syncs `master_data` customers & `sales` revenue, `/crm` UI |
-| **Future Modules** | Planned | Inventory, Purchasing, HR & Payroll, Reporting, and additional business apps as pluggable modules |
+| **Inventory** (`inventory`) | Ready | ACID stock balances & movement ledger, MongoDB warehouse/bin metadata, auto-tracks `product` items, idempotent stock deduction on `sales.order.invoiced`, low-stock alerts, `/inventory` UI |
+| **Future Modules** | Planned | Purchasing, HR & Payroll, Reporting, and additional business apps as pluggable modules |
 
 ---
 
@@ -65,10 +69,10 @@ cp .env.example .env
 # 2. Install locked dependencies into .venv
 uv sync
 
-# 3. Run database migrations (0001 → 0005)
+# 3. Run database migrations (0001 → 0006)
 uv run alembic upgrade head
 
-# 4. Seed default tenant, RBAC permissions/roles (22 permissions), and bootstrap admin user
+# 4. Seed default tenant, RBAC permissions/roles (24 permissions), and bootstrap admin user
 uv run python -m core.seed --email admin@coreloom.local --password "your-strong-password"
 ```
 
@@ -80,6 +84,7 @@ uv run uvicorn core.main:app --host 127.0.0.1 --port 8080 --reload
 
 - **Web UI:** http://127.0.0.1:8080/ (redirects to `/login`)
   - `/master-data` — Catalog items & partners
+  - `/inventory` — Stock balances, receipts, adjustments & movement ledger
   - `/crm` — Leads, pipeline stages, activity timelines & synced revenue
   - `/sales` — Sales orders, invoicing & synced catalog
   - `/accounting` — Chart of accounts, journal entries, trial balance & synced projections
@@ -114,11 +119,12 @@ coreloom/
 │   ├── master_data/       # Catalog items, partners & dynamic MongoDB attributes
 │   ├── accounting/        # Chart of accounts, double-entry journals, trial balance & projections
 │   ├── sales/             # Sales orders, invoicing & Order-to-Cash integration
-│   └── crm/               # Lead pipeline, MongoDB activity timelines & synced sales revenue
-├── migrations/            # Async Alembic migrations (0001 → 0005)
+│   ├── crm/               # Lead pipeline, MongoDB activity timelines & synced sales revenue
+│   └── inventory/         # ACID stock balances, movement ledger & auto-deductions from sales
+├── migrations/            # Async Alembic migrations (0001 → 0006)
 ├── tests/
 │   ├── unit/              # Boundary AST checks, kernel, RBAC, auth, audit zstd, event bus, schemas
-│   └── integration/       # Live PostgreSQL 19, MongoDB 9, outbox worker, Order-to-Cash & CRM E2E tests
+│   └── integration/       # Live PostgreSQL 19, MongoDB 9, outbox worker, O2C, CRM & Inventory E2E tests
 ├── alembic.ini
 ├── pyproject.toml         # uv deps, ruff & pytest config
 ├── uv.lock
@@ -145,7 +151,8 @@ coreloom/
 - [x] **Phase 3:** First two connected business modules (`master_data` + `accounting`) communicating strictly via domain events
 - [x] **Sales Module:** Order-to-Cash integration (`master_data` → `sales` → `accounting` auto-posted AR/Revenue journals)
 - [x] **CRM Module:** Lead pipeline, MongoDB activity timelines, `crm.lead.won` outbox event, synced `master_data` customers & `sales` revenue
-- [ ] **Future Phases:** Expand the module ecosystem into a full suite of integrated business applications (Inventory, Purchasing, HR & Payroll, Analytics, etc.)
+- [x] **Inventory Module:** ACID stock balances, movement ledger, MongoDB warehouse/bin metadata, idempotent stock deduction on `sales.order.invoiced`, low-stock outbox alerts
+- [ ] **Future Phases:** Expand the module ecosystem into a full suite of integrated business applications (Purchasing, HR & Payroll, Analytics, etc.)
 
 ---
 

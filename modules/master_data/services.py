@@ -70,6 +70,7 @@ class MasterDataService:
                     "sku": item.sku,
                     "name": item.name,
                     "item_type": item.item_type,
+                    "unit_of_measure": item.unit_of_measure,
                     "base_price": str(item.base_price),
                     "currency": item.currency,
                 },

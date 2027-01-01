@@ -189,6 +189,16 @@ class SalesService:
                     "total_amount": str(order.total_amount),
                     "product_total": str(product_total),
                     "service_total": str(service_total),
+                    "lines": [
+                        {
+                            "item_id": str(line.item_id),
+                            "sku": line.sku,
+                            "item_name": line.item_name,
+                            "item_type": line.item_type,
+                            "quantity": str(line.quantity),
+                        }
+                        for line in order.lines
+                    ],
                 },
             )
             await enqueue_event(session, event, notify=notify)
