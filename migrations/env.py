@@ -12,7 +12,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 # Ensure core SQLAlchemy models are registered on Base.metadata
-import core.events  # noqa: F401
+import core.auth  # noqa: F401
+import core.auth
+import core.events
+import core.rbac
+import core.tenant  # noqa: F401
+import core.rbac  # noqa: F401
+import core.tenant  # noqa: F401
 from core.config import get_settings
 from core.database.postgres import Base
 

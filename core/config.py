@@ -48,6 +48,19 @@ class Settings(BaseSettings):
     outbox_poll_interval_seconds: float = 2.0
     outbox_batch_size: int = 100
     outbox_notify_channel: str = "coreloom_outbox"
+    outbox_max_attempts: int = 5
+    outbox_worker_enabled: bool = True
+
+    # Audit
+    audit_max_snapshot_bytes: int = 16_384
+
+    # Optional bootstrap admin for `uv run python -m core.seed`
+    default_tenant_name: str = "Default Company"
+    default_tenant_slug: str = "default"
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: str | None = None
+    bootstrap_admin_name: str = "Administrator"
+    session_max_age_seconds: int = 60 * 60 * 24  # 24 hours
 
     @computed_field  # type: ignore[prop-decorator]
     @property

@@ -7,6 +7,7 @@ MANIFEST = ModuleManifest(
     label="Master Data",
     icon="inventory_2",
     route_prefix="/master-data",
+    description="Catalog items, partners, and dynamic MongoDB attributes.",
     permissions=(
         "master_data:item:read",
         "master_data:item:write",

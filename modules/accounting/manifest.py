@@ -7,6 +7,7 @@ MANIFEST = ModuleManifest(
     label="Accounting",
     icon="account_balance",
     route_prefix="/accounting",
+    description="Chart of accounts, journal entries, and double-entry ledger.",
     permissions=(
         "accounting:account:read",
         "accounting:account:write",
