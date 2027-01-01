@@ -45,6 +45,15 @@ class JournalRepository:
         await self._session.flush()
         return entry
 
+    async def get_by_entry_number(
+        self, tenant_id: uuid.UUID, entry_number: str
+    ) -> JournalEntry | None:
+        stmt = select(JournalEntry).where(
+            JournalEntry.tenant_id == tenant_id,
+            JournalEntry.entry_number == entry_number,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def list_for_tenant(
         self, tenant_id: uuid.UUID, *, limit: int = 100
     ) -> list[JournalEntry]:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import cast
 
@@ -24,6 +24,7 @@ from modules.accounting.schemas import (
     ItemProjectionRead,
     JournalEntryCreate,
     JournalEntryRead,
+    JournalLineInput,
     JournalLineRead,
     JournalStatus,
     PartnerProjectionRead,
@@ -332,6 +333,83 @@ class AccountingService:
             partner_type=partner_type,
             default_control_account=default_control_account_for_partner(partner_type),
             source_event_id=event.event_id,
+        )
+
+    async def post_sales_invoice_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post AR / Revenue double-entry journal for `sales.order.invoiced`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        order_number = str(p["order_number"]).strip().upper()
+        entry_number = f"INV-{order_number}"
+
+        async with self._pg.session() as session:
+            existing = await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+            if existing is not None:
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        product_total = Decimal(str(p.get("product_total", "0.00"))).quantize(Decimal("0.01"))
+        service_total = Decimal(str(p.get("service_total", "0.00"))).quantize(Decimal("0.01"))
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+
+        lines: list[JournalLineInput] = [
+            JournalLineInput(
+                account_code="1200",
+                debit=total_amount,
+                memo=f"AR for {p.get('customer_code', 'CUST')} / {order_number}",
+            )
+        ]
+        if product_total > 0:
+            lines.append(
+                JournalLineInput(
+                    account_code="4000",
+                    credit=product_total,
+                    memo=f"Product revenue {order_number}",
+                )
+            )
+        if service_total > 0:
+            lines.append(
+                JournalLineInput(
+                    account_code="4100",
+                    credit=service_total,
+                    memo=f"Service revenue {order_number}",
+                )
+            )
+        # Fallback if payload didn't split product/service totals
+        credited = product_total + service_total
+        if credited == 0:
+            lines.append(
+                JournalLineInput(
+                    account_code="4000",
+                    credit=total_amount,
+                    memo=f"Sales revenue {order_number}",
+                )
+            )
+
+        entry_date = (
+            date.fromisoformat(str(p["order_date"])) if p.get("order_date") else date.today()
+        )
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=f"Sales Invoice {order_number} — {p.get('customer_name', '')}".strip(),
+                entry_date=entry_date,
+                reference=order_number,
+                lines=lines,
+            ),
+            notify=notify,
+            record_audit=record_audit,
         )
 
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:

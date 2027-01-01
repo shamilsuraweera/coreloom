@@ -6,7 +6,12 @@ from core.database import get_postgres_manager
 from core.events import DomainEvent
 from modules.accounting.services import JOURNAL_POSTED, AccountingService
 
-__all__ = ["JOURNAL_POSTED", "handle_item_created", "handle_partner_created"]
+__all__ = [
+    "JOURNAL_POSTED",
+    "handle_item_created",
+    "handle_partner_created",
+    "handle_sales_order_invoiced",
+]
 
 
 async def handle_item_created(event: DomainEvent) -> None:
@@ -19,3 +24,9 @@ async def handle_partner_created(event: DomainEvent) -> None:
     """Sync new master_data partners into accounting's AR/AP MongoDB projection."""
     service = AccountingService(get_postgres_manager())
     await service.sync_partner_projection(event)
+
+
+async def handle_sales_order_invoiced(event: DomainEvent) -> None:
+    """Auto-post balanced AR / Revenue double-entry journal for invoiced sales orders."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_sales_invoice_journal(event)

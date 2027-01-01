@@ -73,10 +73,13 @@ def test_default_account_mapping_helpers() -> None:
 
 def test_accounting_subscribers_bind_strictly() -> None:
     registry = ModuleRegistry()
-    registry.discover_and_load(["master_data", "accounting"])
+    registry.discover_and_load(["master_data", "accounting", "sales"])
     bus = EventBus()
     bound = registry.bind_event_subscribers(bus, strict=True)
-    assert bound == 2
+    assert bound == 5
     subs = bus.subscriber_map()
     assert "master_data.item.created" in subs
     assert "master_data.partner.created" in subs
+    assert "sales.order.invoiced" in subs
+    assert len(subs["master_data.item.created"]) == 2
+    assert len(subs["master_data.partner.created"]) == 2
