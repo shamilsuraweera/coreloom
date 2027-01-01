@@ -1,6 +1,8 @@
 """Plugin manifest for the accounting module."""
 
 from core.kernel import ModuleManifest
+from modules.accounting.api import register_routes
+from modules.accounting.ui import register_ui
 
 MANIFEST = ModuleManifest(
     name="accounting",
@@ -18,6 +20,8 @@ MANIFEST = ModuleManifest(
         "master_data.item.created": "modules.accounting.events.handle_item_created",
         "master_data.partner.created": "modules.accounting.events.handle_partner_created",
     },
+    register_routes=register_routes,
+    register_ui=register_ui,
     pg_models_module="modules.accounting.models_pg",
     mongo_documents_module="modules.accounting.models_mongo",
 )

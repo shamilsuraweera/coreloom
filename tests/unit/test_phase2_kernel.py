@@ -42,7 +42,15 @@ def test_module_registry_rejects_duplicate_names() -> None:
 
 def test_module_registry_skips_missing_subscribers_when_non_strict() -> None:
     registry = ModuleRegistry()
-    registry.discover_and_load(["accounting"])
+    registry.register(
+        ModuleManifest(
+            name="ghost",
+            label="Ghost",
+            icon="help",
+            route_prefix="/ghost",
+            event_subscribers={"ghost.event": "modules.ghost.events.missing_handler"},
+        )
+    )
     bus = EventBus()
     bound = registry.bind_event_subscribers(bus, strict=False)
     assert bound == 0

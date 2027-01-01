@@ -1,1 +1,365 @@
-"""Domain services and public cross-module API for accounting (Phase 3)."""
+"""Domain services for double-entry accounting and event-driven Mongo projections."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import cast
+
+from core.audit import AuditService
+from core.auth import AuthenticatedUser
+from core.database import PostgresManager
+from core.events import DomainEvent, enqueue_event
+from modules.accounting.models_pg import Account, JournalEntry, JournalLine
+from modules.accounting.repositories import (
+    AccountingProjectionRepository,
+    AccountRepository,
+    JournalRepository,
+)
+from modules.accounting.schemas import (
+    AccountCreate,
+    AccountRead,
+    AccountType,
+    ItemProjectionRead,
+    JournalEntryCreate,
+    JournalEntryRead,
+    JournalLineRead,
+    JournalStatus,
+    PartnerProjectionRead,
+    TrialBalanceRow,
+)
+
+JOURNAL_POSTED = "accounting.journal.posted"
+
+DEFAULT_CHART_OF_ACCOUNTS: tuple[tuple[str, str, AccountType], ...] = (
+    ("1000", "Cash & Bank", "asset"),
+    ("1200", "Accounts Receivable", "asset"),
+    ("2000", "Accounts Payable", "liability"),
+    ("3000", "Owner Equity", "equity"),
+    ("4000", "Product Revenue", "revenue"),
+    ("4100", "Service Revenue", "revenue"),
+    ("5000", "Operating Expenses", "expense"),
+)
+
+
+def default_account_for_item_type(item_type: str) -> str:
+    return "4100" if item_type == "service" else "4000"
+
+
+def default_control_account_for_partner(partner_type: str) -> str:
+    if partner_type == "vendor":
+        return "2000"
+    return "1200"
+
+
+class AccountingService:
+    """Transactional double-entry ledger + event-driven MongoDB read projections."""
+
+    def __init__(self, pg_manager: PostgresManager) -> None:
+        self._pg = pg_manager
+        self._projections = AccountingProjectionRepository()
+        self._audit = AuditService()
+
+    async def create_account(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        data: AccountCreate,
+        actor: AuthenticatedUser | None = None,
+        record_audit: bool = True,
+    ) -> AccountRead:
+        async with self._pg.session() as session, session.begin():
+            account = Account(
+                tenant_id=tenant_id,
+                code=data.code,
+                name=data.name,
+                account_type=data.account_type,
+                currency=data.currency,
+            )
+            await AccountRepository(session).add(account)
+
+        if record_audit:
+            await self._audit.record(
+                module="accounting",
+                action="account.created",
+                resource_type="account",
+                resource_id=account.id,
+                summary=f"Created GL account {account.code} — {account.name}",
+                tenant_id=tenant_id,
+                actor_id=actor.user_id if actor else None,
+                actor_email=actor.email if actor else None,
+                after_snapshot={
+                    "code": account.code,
+                    "name": account.name,
+                    "account_type": account.account_type,
+                },
+            )
+
+        return AccountRead(
+            id=account.id,
+            tenant_id=account.tenant_id,
+            code=account.code,
+            name=account.name,
+            account_type=cast(AccountType, account.account_type),
+            currency=account.currency,
+            is_active=account.is_active,
+            created_at=account.created_at,
+        )
+
+    async def ensure_default_chart_of_accounts(self, tenant_id: uuid.UUID) -> int:
+        """Idempotently seed standard GL accounts for a tenant; return count created."""
+        created = 0
+        async with self._pg.session() as session, session.begin():
+            repo = AccountRepository(session)
+            codes = [c for c, _n, _t in DEFAULT_CHART_OF_ACCOUNTS]
+            existing = await repo.get_by_codes(tenant_id, codes)
+            for code, name, acc_type in DEFAULT_CHART_OF_ACCOUNTS:
+                if code not in existing:
+                    await repo.add(
+                        Account(
+                            tenant_id=tenant_id,
+                            code=code,
+                            name=name,
+                            account_type=acc_type,
+                            currency="USD",
+                        )
+                    )
+                    created += 1
+        return created
+
+    async def list_accounts(self, tenant_id: uuid.UUID) -> list[AccountRead]:
+        async with self._pg.session() as session:
+            accounts = await AccountRepository(session).list_for_tenant(tenant_id)
+        return [
+            AccountRead(
+                id=a.id,
+                tenant_id=a.tenant_id,
+                code=a.code,
+                name=a.name,
+                account_type=cast(AccountType, a.account_type),
+                currency=a.currency,
+                is_active=a.is_active,
+                created_at=a.created_at,
+            )
+            for a in accounts
+        ]
+
+    async def post_journal_entry(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        data: JournalEntryCreate,
+        actor: AuthenticatedUser | None = None,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead:
+        """Atomically post a balanced journal entry and enqueue `accounting.journal.posted`."""
+        async with self._pg.session() as session, session.begin():
+            acc_repo = AccountRepository(session)
+            requested_codes = sorted({line.account_code for line in data.lines})
+            accounts_by_code = await acc_repo.get_by_codes(tenant_id, requested_codes)
+            missing = [code for code in requested_codes if code not in accounts_by_code]
+            if missing:
+                raise ValueError(f"Unknown GL account code(s): {', '.join(missing)}")
+
+            now = datetime.now(UTC)
+            entry = JournalEntry(
+                tenant_id=tenant_id,
+                entry_number=data.entry_number,
+                description=data.description,
+                entry_date=data.entry_date,
+                reference=data.reference,
+                status="posted",
+                posted_at=now,
+                created_by=actor.user_id if actor else None,
+            )
+            for line_in in data.lines:
+                acc = accounts_by_code[line_in.account_code]
+                entry.lines.append(
+                    JournalLine(
+                        account_id=acc.id,
+                        debit=line_in.debit,
+                        credit=line_in.credit,
+                        memo=line_in.memo,
+                    )
+                )
+            await JournalRepository(session).add(entry)
+            total_debit = sum((line.debit for line in data.lines), Decimal("0.00"))
+            total_credit = sum((line.credit for line in data.lines), Decimal("0.00"))
+
+            event = DomainEvent(
+                event_type=JOURNAL_POSTED,
+                aggregate_type="journal_entry",
+                aggregate_id=entry.id,
+                tenant_id=tenant_id,
+                payload={
+                    "entry_id": str(entry.id),
+                    "entry_number": entry.entry_number,
+                    "entry_date": entry.entry_date.isoformat(),
+                    "total_debit": str(total_debit),
+                    "total_credit": str(total_credit),
+                    "line_count": len(entry.lines),
+                },
+            )
+            await enqueue_event(session, event, notify=notify)
+
+            line_reads = [
+                JournalLineRead(
+                    id=line.id,
+                    account_id=line.account_id,
+                    account_code=accounts_by_code[line_in.account_code].code,
+                    account_name=accounts_by_code[line_in.account_code].name,
+                    debit=line.debit,
+                    credit=line.credit,
+                    memo=line.memo,
+                )
+                for line, line_in in zip(entry.lines, data.lines, strict=True)
+            ]
+
+        if record_audit:
+            await self._audit.record(
+                module="accounting",
+                action="journal.posted",
+                resource_type="journal_entry",
+                resource_id=entry.id,
+                summary=f"Posted journal {entry.entry_number} ({total_debit:.2f})",
+                tenant_id=tenant_id,
+                actor_id=actor.user_id if actor else None,
+                actor_email=actor.email if actor else None,
+                after_snapshot={
+                    "entry_number": entry.entry_number,
+                    "description": entry.description,
+                    "total_debit": str(total_debit),
+                    "total_credit": str(total_credit),
+                },
+            )
+
+        return JournalEntryRead(
+            id=entry.id,
+            tenant_id=entry.tenant_id,
+            entry_number=entry.entry_number,
+            description=entry.description,
+            entry_date=entry.entry_date,
+            reference=entry.reference,
+            status=cast(JournalStatus, entry.status),
+            total_debit=total_debit,
+            total_credit=total_credit,
+            posted_at=entry.posted_at,
+            lines=line_reads,
+        )
+
+    async def list_journal_entries(
+        self, tenant_id: uuid.UUID, *, limit: int = 100
+    ) -> list[JournalEntryRead]:
+        async with self._pg.session() as session:
+            entries = await JournalRepository(session).list_for_tenant(tenant_id, limit=limit)
+        results: list[JournalEntryRead] = []
+        for entry in entries:
+            total_dr = sum((line.debit for line in entry.lines), Decimal("0.00"))
+            total_cr = sum((line.credit for line in entry.lines), Decimal("0.00"))
+            results.append(
+                JournalEntryRead(
+                    id=entry.id,
+                    tenant_id=entry.tenant_id,
+                    entry_number=entry.entry_number,
+                    description=entry.description,
+                    entry_date=entry.entry_date,
+                    reference=entry.reference,
+                    status=cast(JournalStatus, entry.status),
+                    total_debit=total_dr,
+                    total_credit=total_cr,
+                    posted_at=entry.posted_at,
+                    lines=[
+                        JournalLineRead(
+                            id=line.id,
+                            account_id=line.account_id,
+                            account_code=line.account.code,
+                            account_name=line.account.name,
+                            debit=line.debit,
+                            credit=line.credit,
+                            memo=line.memo,
+                        )
+                        for line in entry.lines
+                    ],
+                )
+            )
+        return results
+
+    async def get_trial_balance(self, tenant_id: uuid.UUID) -> list[TrialBalanceRow]:
+        async with self._pg.session() as session:
+            raw_rows = await JournalRepository(session).trial_balance_rows(tenant_id)
+        return [
+            TrialBalanceRow(
+                account_id=acc.id,
+                code=acc.code,
+                name=acc.name,
+                account_type=cast(AccountType, acc.account_type),
+                total_debit=total_dr,
+                total_credit=total_cr,
+                net_balance=total_dr - total_cr,
+            )
+            for acc, total_dr, total_cr in raw_rows
+        ]
+
+    async def sync_item_projection(self, event: DomainEvent) -> None:
+        """Idempotently project a `master_data.item.created` event into MongoDB."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        item_type = str(p.get("item_type", "product"))
+        await self._projections.upsert_item_projection(
+            item_id=uuid.UUID(str(p["item_id"])),
+            tenant_id=tenant_id,
+            sku=str(p["sku"]),
+            name=str(p["name"]),
+            item_type=item_type,
+            base_price=str(p.get("base_price", "0.00")),
+            currency=str(p.get("currency", "USD")),
+            default_account_code=default_account_for_item_type(item_type),
+            source_event_id=event.event_id,
+        )
+
+    async def sync_partner_projection(self, event: DomainEvent) -> None:
+        """Idempotently project a `master_data.partner.created` event into MongoDB."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        partner_type = str(p.get("partner_type", "customer"))
+        await self._projections.upsert_partner_projection(
+            partner_id=uuid.UUID(str(p["partner_id"])),
+            tenant_id=tenant_id,
+            code=str(p["code"]),
+            name=str(p["name"]),
+            partner_type=partner_type,
+            default_control_account=default_control_account_for_partner(partner_type),
+            source_event_id=event.event_id,
+        )
+
+    async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
+        docs = await self._projections.list_item_projections(tenant_id)
+        return [
+            ItemProjectionRead(
+                item_id=d.item_id,
+                sku=d.sku,
+                name=d.name,
+                item_type=d.item_type,
+                base_price=d.base_price,
+                currency=d.currency,
+                default_account_code=d.default_account_code,
+                synced_at=d.synced_at,
+            )
+            for d in docs
+        ]
+
+    async def list_partner_projections(self, tenant_id: uuid.UUID) -> list[PartnerProjectionRead]:
+        docs = await self._projections.list_partner_projections(tenant_id)
+        return [
+            PartnerProjectionRead(
+                partner_id=d.partner_id,
+                code=d.code,
+                name=d.name,
+                partner_type=d.partner_type,
+                default_control_account=d.default_control_account,
+                synced_at=d.synced_at,
+            )
+            for d in docs
+        ]

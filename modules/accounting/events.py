@@ -1,1 +1,21 @@
-"""Domain event definitions and subscribers for accounting (Phase 3)."""
+"""Domain event subscribers wired to the Coreloom EventBus (strict module boundary)."""
+
+from __future__ import annotations
+
+from core.database import get_postgres_manager
+from core.events import DomainEvent
+from modules.accounting.services import JOURNAL_POSTED, AccountingService
+
+__all__ = ["JOURNAL_POSTED", "handle_item_created", "handle_partner_created"]
+
+
+async def handle_item_created(event: DomainEvent) -> None:
+    """Sync new master_data catalog items into accounting's MongoDB read projection."""
+    service = AccountingService(get_postgres_manager())
+    await service.sync_item_projection(event)
+
+
+async def handle_partner_created(event: DomainEvent) -> None:
+    """Sync new master_data partners into accounting's AR/AP MongoDB projection."""
+    service = AccountingService(get_postgres_manager())
+    await service.sync_partner_projection(event)

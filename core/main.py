@@ -4,20 +4,14 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import FastAPI, HTTPException, Response, status
 from nicegui import ui
 from pydantic import BaseModel
 
+from core.api_deps import SESSION_COOKIE_NAME, CurrentUser
 from core.audit import AuditLogDocument
-from core.auth import (
-    AuthenticatedUser,
-    AuthService,
-    create_session_token,
-    to_authenticated_user,
-    verify_session_token,
-)
+from core.auth import AuthService, create_session_token
 from core.config import get_settings
 from core.database import get_mongo_manager, get_postgres_manager
 from core.events import EventBus, OutboxRelayWorker
@@ -25,35 +19,10 @@ from core.kernel import ModuleRegistry
 from core.rbac import can_access_module
 from core.ui.shell import CoreContext, register_core_pages
 
-SESSION_COOKIE_NAME = "coreloom_session"
-
 
 class LoginRequest(BaseModel):
     email: str
     password: str
-
-
-async def get_current_api_user(request: Request) -> AuthenticatedUser:
-    """FastAPI dependency validating the signed session cookie or Bearer token."""
-    token = request.cookies.get(SESSION_COOKIE_NAME)
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header.removeprefix("Bearer ").strip()
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-
-    verified = verify_session_token(token)
-    if verified is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session")
-
-    user_id, _tenant_id = verified
-    pg = get_postgres_manager()
-    async with pg.session() as session:
-        user = await AuthService(session).get_user_by_id(user_id)
-        if user is None or not user.is_active:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive user")
-        return to_authenticated_user(user)
 
 
 def create_app() -> FastAPI:
@@ -130,9 +99,7 @@ def create_app() -> FastAPI:
         return {"status": "signed_out"}
 
     @app.get("/api/auth/me")
-    async def api_me(
-        user: Annotated[AuthenticatedUser, Depends(get_current_api_user)],
-    ) -> dict[str, object]:
+    async def api_me(user: CurrentUser) -> dict[str, object]:
         return {
             "user_id": str(user.user_id),
             "tenant_id": str(user.tenant_id),
@@ -143,9 +110,7 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/api/modules")
-    async def api_modules(
-        user: Annotated[AuthenticatedUser, Depends(get_current_api_user)],
-    ) -> list[dict[str, object]]:
+    async def api_modules(user: CurrentUser) -> list[dict[str, object]]:
         return [
             {
                 "name": m.name,
