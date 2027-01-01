@@ -2,19 +2,27 @@
 
 **Coreloom** is a 100% Python unified business application suite built as a **modular monolith** (Core Kernel + pluggable domain modules).
 
-It starts with foundational core services and its first connected modules (`master_data` and `accounting`), and is designed to grow over time into a broad suite of business applications—such as **Master Data, Accounting, Inventory, Orders, CRM, HR, and more**—all running inside a single, cohesive, config-driven platform.
+It starts with foundational core services and connected modules (`master_data`, `accounting`, and `sales`), and is designed to grow over time into a broad suite of business applications—such as **Master Data, Accounting, Sales, Inventory, Purchasing, CRM, HR & Payroll, Reporting, and more**—all running inside a single, cohesive, config-driven platform.
 
 ---
 
 ## Architecture Highlights
 
 - **Modular Monolith (`core/` + `modules/`):**
-  - `core/` provides the dynamic module registry (`kernel.py`), authentication (`auth.py`), RBAC (`Module -> Resource -> Action` in `rbac.py`), multi-tenant foundation (`tenant.py`), bounded MongoDB audit logging with stdlib `compression.zstd` exports (`audit.py`), internal event bus + transactional outbox worker (`events.py`), and shared NiceGUI/FastAPI shell (`ui/`, `main.py`).
+  - `core/` provides the dynamic module registry (`kernel.py`), authentication (`auth.py`), RBAC (`Module -> Resource -> Action` in `rbac.py`), shared FastAPI auth/RBAC dependencies (`api_deps.py`), multi-tenant foundation (`tenant.py`), bounded MongoDB audit logging with stdlib `compression.zstd` exports (`audit.py`), internal event bus + transactional outbox worker (`events.py`), and shared NiceGUI/FastAPI shell (`ui/`, `main.py`).
   - `modules/` contains self-contained pluggable business apps. Modules are enabled or disabled via `ENABLED_MODULES` in `.env` and expose a declarative `ModuleManifest`.
   - **Strict boundaries:** Modules never import another module's database models or repositories directly (enforced by an AST test in `tests/unit/test_boundaries.py`). Cross-module communication uses explicit service contracts or domain events.
+- **Event-Driven Order-to-Cash Flow:**
+  ```text
+  master_data ──(master_data.item.created / partner.created)──► sales Mongo projections (items + customer/both)
+                                                            └──► accounting Mongo projections (default GL accounts)
+  sales ──(Confirm & Invoice → sales.order.invoiced)───────────► accounting auto-posts balanced double-entry journal:
+                                                                   DR 1200 Accounts Receivable
+                                                                   CR 4000 Product Revenue / CR 4100 Service Revenue
+  ```
 - **Polyglot Persistence:**
-  - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data—tenants, users, RBAC, financial ledgers, master records, and `core_outbox_events`.
-  - **MongoDB 9** (`PyMongo Async` + `Beanie`): Flexible/nested records—dynamic entity attributes, timelines, projections, and bounded audit snapshots.
+  - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data—tenants, users, RBAC, catalog items/partners, sales orders, double-entry financial ledgers, and `core_outbox_events`.
+  - **MongoDB 9** (`PyMongo Async` + `Beanie`): Flexible/nested records—dynamic item/partner attributes, order notes/metadata, event-synced read projections, and bounded audit snapshots.
   - **Consistency:** Transactional Outbox Pattern in PostgreSQL with `LISTEN`/`NOTIFY` wake-ups and polling fallback. No distributed 2PC.
   - **Universal IDs:** Python 3.14 native `uuid.uuid7()` across both PostgreSQL and MongoDB.
 - **100% Python Stack:**
@@ -24,14 +32,15 @@ It starts with foundational core services and its first connected modules (`mast
 
 ---
 
-## Planned & Current Business Modules
+## Current & Planned Business Modules
 
 | Module | Status | Description |
 | :--- | :--- | :--- |
-| **Core Kernel** (`core/`) | Ready (Phase 2) | Auth (Argon2id), RBAC, tenant model, module registry, event bus/outbox worker, audit log (`.jsonl.zst` export), NiceGUI shell |
-| **Master Data** (`master_data`) | Scaffolded (Phase 3 next) | Catalog items, partners, and flexible MongoDB attributes |
-| **Accounting** (`accounting`) | Scaffolded (Phase 3 next) | Chart of accounts, journal entries, and double-entry ledger synced via events |
-| **Future Modules** | Planned | Inventory, Sales/Orders, Purchasing, CRM, HR & Payroll, Reporting, and additional business apps as pluggable modules |
+| **Core Kernel** (`core/`) | Ready | Auth (Argon2id), RBAC, tenant model, module registry, event bus/outbox worker, audit log (`.jsonl.zst` export), NiceGUI shell |
+| **Master Data** (`master_data`) | Ready | Catalog items, partners, flexible MongoDB attributes, REST API, `/master-data` UI, emits `item.created` & `partner.created` events |
+| **Accounting** (`accounting`) | Ready | Chart of accounts, balanced double-entry journals, live trial balance, MongoDB projections, auto-posts `sales.order.invoiced` invoices, `/accounting` UI |
+| **Sales** (`sales`) | Ready | Draft sales orders from synced `master_data` projections, MongoDB order details, one-click invoicing emitting `sales.order.invoiced`, `/sales` UI |
+| **Future Modules** | Planned | Inventory, Purchasing, CRM, HR & Payroll, Reporting, and additional business apps as pluggable modules |
 
 ---
 
@@ -53,10 +62,10 @@ cp .env.example .env
 # 2. Install locked dependencies into .venv
 uv sync
 
-# 3. Run database migrations
+# 3. Run database migrations (0001 → 0004)
 uv run alembic upgrade head
 
-# 4. Seed default tenant, RBAC permissions/roles, and bootstrap admin user
+# 4. Seed default tenant, RBAC permissions/roles (19 permissions), and bootstrap admin user
 uv run python -m core.seed --email admin@coreloom.local --password "your-strong-password"
 ```
 
@@ -67,6 +76,10 @@ uv run uvicorn core.main:app --host 127.0.0.1 --port 8080 --reload
 ```
 
 - **Web UI:** http://127.0.0.1:8080/ (redirects to `/login`)
+  - `/master-data` — Catalog items & partners
+  - `/sales` — Sales orders, invoicing & synced catalog
+  - `/accounting` — Chart of accounts, journal entries, trial balance & synced projections
+  - `/admin/modules`, `/admin/events`, `/admin/audit` — Platform administration & `.jsonl.zst` audit export
 - **Health endpoint:** http://127.0.0.1:8080/health
 
 ### Quality Checks & Tests
@@ -81,6 +94,9 @@ uv run pytest -m "not integration"
 
 # Integration tests (requires live PostgreSQL 19 & MongoDB 9)
 uv run pytest -m integration -v
+
+# Full test suite (unit + integration)
+uv run pytest -v
 ```
 
 ---
@@ -89,14 +105,15 @@ uv run pytest -m integration -v
 
 ```text
 coreloom/
-├── core/                  # Shared kernel, auth, RBAC, tenant, audit, events, DB pools, UI shell
+├── core/                  # Shared kernel, auth, RBAC, API deps, tenant, audit, events, DB pools, UI shell
 ├── modules/               # Pluggable business apps (each a self-contained vertical slice)
 │   ├── master_data/       # Catalog items, partners & dynamic MongoDB attributes
-│   └── accounting/        # Chart of accounts, journals & ledger projections
-├── migrations/            # Async Alembic migrations
+│   ├── accounting/        # Chart of accounts, double-entry journals, trial balance & projections
+│   └── sales/             # Sales orders, invoicing & Order-to-Cash integration
+├── migrations/            # Async Alembic migrations (0001 → 0004)
 ├── tests/
-│   ├── unit/              # Boundary checks, kernel, RBAC, auth, audit zstd, event bus
-│   └── integration/       # Live PostgreSQL 19, MongoDB 9, and outbox worker tests
+│   ├── unit/              # Boundary AST checks, kernel, RBAC, auth, audit zstd, event bus, schemas
+│   └── integration/       # Live PostgreSQL 19, MongoDB 9, outbox worker, and Order-to-Cash E2E tests
 ├── alembic.ini
 ├── pyproject.toml         # uv deps, ruff & pytest config
 ├── uv.lock
@@ -105,12 +122,24 @@ coreloom/
 
 ---
 
+## Adding a New Module
+
+1. Create a vertical slice under `modules/<module_name>/` (`manifest.py`, `schemas.py`, `models_pg.py`, `models_mongo.py`, `repositories.py`, `services.py`, `events.py`, `api.py`, `ui.py`).
+2. Communicate with other modules strictly via `core/events.py` (outbox domain events) or explicit public service contracts—never import another module's `models_pg`, `models_mongo`, or `repositories`.
+3. Add an Alembic migration under `migrations/versions/`.
+4. Add `"<module_name>"` to `ENABLED_MODULES` in `.env` (and `.env.example` / `core/config.py`).
+5. Run `uv run alembic upgrade head`, `uv run python -m core.seed` (to sync new RBAC permissions), `uv run ruff check .`, and `uv run pytest -v`.
+6. Update the modules table, layout, and roadmap in this `README.md`.
+
+---
+
 ## Roadmap
 
 - [x] **Phase 1:** Workspace isolation (`uv` + Python 3.14), DB pools, Alembic migrations, boundary tests
 - [x] **Phase 2:** Core kernel, auth, RBAC, dynamic module registry, NiceGUI shell, MongoDB audit log (`compression.zstd`), event bus + `LISTEN`/`NOTIFY` outbox relay worker
-- [ ] **Phase 3:** First two connected business modules (`master_data` + `accounting`) communicating strictly via service contracts & domain events
-- [ ] **Future Phases:** Expand the module ecosystem into a full suite of integrated business applications (Inventory, Orders, CRM, HR, Analytics, etc.)
+- [x] **Phase 3:** First two connected business modules (`master_data` + `accounting`) communicating strictly via domain events
+- [x] **Sales Module:** Order-to-Cash integration (`master_data` → `sales` → `accounting` auto-posted AR/Revenue journals)
+- [ ] **Future Phases:** Expand the module ecosystem into a full suite of integrated business applications (Inventory, Purchasing, CRM, HR & Payroll, Analytics, etc.)
 
 ---
 
