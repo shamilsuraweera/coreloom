@@ -670,6 +670,92 @@ class AccountingService:
             record_audit=record_audit,
         )
 
+    async def post_sales_payment_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR Cash / CR AR journal for `sales.order.paid`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        order_number = str(p["order_number"]).strip().upper()
+        entry_number = f"SPAY-{order_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        paid_date = date.fromisoformat(str(p["paid_date"])) if p.get("paid_date") else date.today()
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=(
+                    f"Customer Payment {order_number} — {p.get('customer_name', '')}".strip()
+                ),
+                entry_date=paid_date,
+                reference=order_number,
+                lines=[
+                    JournalLineInput(account_code="1000", debit=total_amount, memo=order_number),
+                    JournalLineInput(account_code="1200", credit=total_amount, memo=order_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
+    async def post_purchase_payment_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR AP / CR Cash journal for `purchasing.order.paid`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        po_number = str(p["po_number"]).strip().upper()
+        entry_number = f"PPAY-{po_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        paid_date = date.fromisoformat(str(p["paid_date"])) if p.get("paid_date") else date.today()
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=f"Vendor Payment {po_number} — {p.get('vendor_name', '')}".strip(),
+                entry_date=paid_date,
+                reference=po_number,
+                lines=[
+                    JournalLineInput(account_code="2000", debit=total_amount, memo=po_number),
+                    JournalLineInput(account_code="1000", credit=total_amount, memo=po_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
         docs = await self._projections.list_item_projections(tenant_id)
         return [

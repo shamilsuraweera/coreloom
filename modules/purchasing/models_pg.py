@@ -48,6 +48,7 @@ class PurchaseOrder(UUID7PrimaryKeyMixin, TimestampMixin, Base):
     )
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     billed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
     lines: Mapped[list[PurchaseOrderLine]] = relationship(

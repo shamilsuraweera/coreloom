@@ -76,7 +76,7 @@ def test_accounting_subscribers_bind_strictly() -> None:
     registry.discover_and_load(["master_data", "accounting", "sales"])
     bus = EventBus()
     bound = registry.bind_event_subscribers(bus, strict=True)
-    assert bound == 12
+    assert bound == 14
     subs = bus.subscriber_map()
     assert "master_data.item.created" in subs
     assert "master_data.partner.created" in subs

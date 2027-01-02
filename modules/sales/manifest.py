@@ -14,6 +14,7 @@ MANIFEST = ModuleManifest(
         "sales:order:read",
         "sales:order:write",
         "sales:order:invoice",
+        "sales:order:pay",
     ),
     event_subscribers={
         "master_data.item.created": "modules.sales.events.handle_item_created",

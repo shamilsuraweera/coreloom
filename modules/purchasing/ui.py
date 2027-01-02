@@ -60,6 +60,9 @@ def register_ui(ctx: CoreContext) -> None:
         can_bill = has_permission(
             user.permissions, "purchasing:order:bill", is_superuser=user.is_superuser
         )
+        can_pay = has_permission(
+            user.permissions, "purchasing:order:pay", is_superuser=user.is_superuser
+        )
 
         vendor_by_id = {str(v.partner_id): v for v in vendors}
         item_by_id = {str(i.item_id): i for i in items}
@@ -166,8 +169,9 @@ def register_ui(ctx: CoreContext) -> None:
                 ui.button("Save Draft PO", on_click=_save_po, color="primary")
 
         billed_total = sum(
-            (o.total_amount for o in orders if o.status == "billed"), Decimal("0.00")
+            (o.total_amount for o in orders if o.status in ("billed", "paid")), Decimal("0.00")
         )
+        paid_total = sum((o.total_amount for o in orders if o.status == "paid"), Decimal("0.00"))
         draft_count = sum(1 for o in orders if o.status == "draft")
         received_count = sum(1 for o in orders if o.status == "received")
 
@@ -182,7 +186,12 @@ def register_ui(ctx: CoreContext) -> None:
                 kpi_card("Total POs", len(orders), icon="shopping_bag")
                 kpi_card("Draft POs", draft_count, icon="edit_note")
                 kpi_card("Received (Unbilled)", received_count, icon="local_shipping")
-                kpi_card("Billed Total", f"${billed_total:,.2f}", icon="payments")
+                kpi_card(
+                    "Billed Total",
+                    f"${billed_total:,.2f}",
+                    icon="payments",
+                    hint=f"Paid: ${paid_total:,.2f}",
+                )
 
             with ui.tabs().classes("w-full") as tabs:
                 orders_tab = ui.tab("Purchase Orders", icon="shopping_bag")
@@ -250,7 +259,9 @@ def register_ui(ctx: CoreContext) -> None:
                             ],
                         )
 
-                        actionable = [o for o in orders if o.status in ("draft", "received")]
+                        actionable = [
+                            o for o in orders if o.status in ("draft", "received", "billed")
+                        ]
                         if actionable:
                             with ui.card().classes("w-full p-4 border border-slate-200 mt-2"):
                                 ui.label(
@@ -300,6 +311,23 @@ def register_ui(ctx: CoreContext) -> None:
                                                     icon="receipt_long",
                                                     on_click=_bill,
                                                     color="primary",
+                                                ).props("dense")
+                                            if can_pay and po.status == "billed":
+
+                                                async def _pay(oid: uuid.UUID = po.id) -> None:
+                                                    await service.pay_order(
+                                                        tenant_id=user.tenant_id,
+                                                        order_id=oid,
+                                                        actor=user,
+                                                    )
+                                                    notify_success("Paid & emitted order.paid.")
+                                                    ui.navigate.to("/purchasing")
+
+                                                ui.button(
+                                                    "Pay Vendor Bill",
+                                                    icon="payments",
+                                                    on_click=_pay,
+                                                    color="positive",
                                                 ).props("dense")
 
                 with ui.tab_panel(alerts_tab).classes("p-0 pt-3 gap-3"):

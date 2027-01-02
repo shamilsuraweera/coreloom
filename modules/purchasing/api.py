@@ -29,6 +29,7 @@ PoReceiveUser = Annotated[
     AuthenticatedUser, Depends(require_api_permission("purchasing:order:receive"))
 ]
 PoBillUser = Annotated[AuthenticatedUser, Depends(require_api_permission("purchasing:order:bill"))]
+PoPayUser = Annotated[AuthenticatedUser, Depends(require_api_permission("purchasing:order:pay"))]
 
 
 @router.get("/orders", response_model=list[PurchaseOrderRead])
@@ -64,6 +65,17 @@ async def bill_order(order_id: uuid.UUID, user: PoBillUser) -> PurchaseOrderRead
     service = PurchasingService(get_postgres_manager())
     try:
         return await service.bill_order(tenant_id=user.tenant_id, order_id=order_id, actor=user)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/orders/{order_id}/pay", response_model=PurchaseOrderRead)
+async def pay_order(order_id: uuid.UUID, user: PoPayUser) -> PurchaseOrderRead:
+    service = PurchasingService(get_postgres_manager())
+    try:
+        return await service.pay_order(tenant_id=user.tenant_id, order_id=order_id, actor=user)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:

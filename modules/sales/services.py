@@ -24,6 +24,7 @@ from modules.sales.schemas import (
 )
 
 ORDER_INVOICED = "sales.order.invoiced"
+ORDER_PAID = "sales.order.paid"
 
 
 def _to_order_read(
@@ -44,6 +45,7 @@ def _to_order_read(
         status=cast(OrderStatus, order.status),
         total_amount=order.total_amount,
         invoiced_at=order.invoiced_at,
+        paid_at=order.paid_at,
         notes=notes,
         metadata=dict(metadata or {}),
         lines=[
@@ -223,6 +225,72 @@ class SalesService:
                     "product_total": str(product_total),
                     "service_total": str(service_total),
                 },
+            )
+
+        details_map = await self._projections.get_details_by_order_ids([order.id])
+        details = details_map.get(order.id)
+        return _to_order_read(
+            order,
+            notes=details.notes if details else "",
+            metadata=details.metadata if details else {},
+        )
+
+    async def mark_order_paid(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        order_id: uuid.UUID,
+        actor: AuthenticatedUser | None = None,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> OrderRead:
+        """Atomically record customer payment and emit `sales.order.paid` (DR Cash / CR AR)."""
+        async with self._pg.session() as session, session.begin():
+            order = await SalesOrderRepository(session).get_by_id(tenant_id, order_id)
+            if order is None:
+                raise LookupError(f"Sales order '{order_id}' not found.")
+            if order.status != "invoiced":
+                raise ValueError(f"Only invoiced orders can be marked paid (got '{order.status}').")
+            now = datetime.now(UTC)
+            order.status = "paid"
+            order.paid_at = now
+            await session.flush()
+
+            await enqueue_event(
+                session,
+                DomainEvent(
+                    event_type=ORDER_PAID,
+                    aggregate_type="sales_order",
+                    aggregate_id=order.id,
+                    tenant_id=tenant_id,
+                    payload={
+                        "order_id": str(order.id),
+                        "tenant_id": str(tenant_id),
+                        "order_number": order.order_number,
+                        "paid_date": now.date().isoformat(),
+                        "customer_code": order.customer_code,
+                        "customer_name": order.customer_name,
+                        "currency": order.currency,
+                        "total_amount": str(order.total_amount),
+                    },
+                ),
+                notify=notify,
+            )
+
+        if record_audit:
+            await self._audit.record(
+                module="sales",
+                action="order.paid",
+                resource_type="sales_order",
+                resource_id=order.id,
+                summary=(
+                    f"Received payment for {order.order_number} "
+                    f"({order.currency} {order.total_amount:.2f})"
+                ),
+                tenant_id=tenant_id,
+                actor_id=actor.user_id if actor else None,
+                actor_email=actor.email if actor else None,
+                after_snapshot={"status": "paid", "total_amount": str(order.total_amount)},
             )
 
         details_map = await self._projections.get_details_by_order_ids([order.id])

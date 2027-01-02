@@ -68,7 +68,7 @@ def test_expenses_manifest_and_full_6_module_subscribers() -> None:
         ["master_data", "accounting", "sales", "crm", "inventory", "expenses"]
     )
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 18
+    assert registry.bind_event_subscribers(bus, strict=True) == 20
     subs = bus.subscriber_map()
     assert len(subs["master_data.partner.created"]) == 4
     assert "expenses.expense.approved" in subs

@@ -80,7 +80,7 @@ async def test_credit_bills_vendor_and_customer_reversals_and_refunds() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 26
+    assert registry.bind_event_subscribers(bus, strict=True) == 28
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

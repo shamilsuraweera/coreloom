@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-OrderStatus = Literal["draft", "invoiced", "cancelled"]
+OrderStatus = Literal["draft", "invoiced", "paid", "cancelled"]
 ItemType = Literal["product", "service"]
 
 
@@ -81,6 +81,7 @@ class OrderRead(BaseModel):
     status: OrderStatus
     total_amount: Decimal
     invoiced_at: datetime | None
+    paid_at: datetime | None = None
     notes: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
     lines: list[OrderLineRead] = Field(default_factory=list)

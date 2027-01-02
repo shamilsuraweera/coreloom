@@ -57,6 +57,9 @@ def register_ui(ctx: CoreContext) -> None:
         can_invoice = has_permission(
             user.permissions, "sales:order:invoice", is_superuser=user.is_superuser
         )
+        can_pay = has_permission(
+            user.permissions, "sales:order:pay", is_superuser=user.is_superuser
+        )
 
         customer_by_id = {str(c.partner_id): c for c in customers}
         item_by_id = {str(i.item_id): i for i in items}
@@ -163,7 +166,11 @@ def register_ui(ctx: CoreContext) -> None:
                 ui.button("Save Draft Order", on_click=_save_order, color="primary")
 
         invoiced_revenue = sum(
-            (o.total_amount for o in orders if o.status == "invoiced"),
+            (o.total_amount for o in orders if o.status in ("invoiced", "paid")),
+            Decimal("0.00"),
+        )
+        collected_cash = sum(
+            (o.total_amount for o in orders if o.status == "paid"),
             Decimal("0.00"),
         )
         draft_count = sum(1 for o in orders if o.status == "draft")
@@ -178,7 +185,12 @@ def register_ui(ctx: CoreContext) -> None:
             with ui.row().classes("w-full gap-4 flex-wrap"):
                 kpi_card("Total Orders", len(orders), icon="shopping_cart")
                 kpi_card("Draft Orders", draft_count, icon="edit_note")
-                kpi_card("Invoiced Revenue", f"${invoiced_revenue:,.2f}", icon="payments")
+                kpi_card(
+                    "Invoiced Revenue",
+                    f"${invoiced_revenue:,.2f}",
+                    icon="payments",
+                    hint=f"Collected: ${collected_cash:,.2f}",
+                )
                 kpi_card(
                     "Synced Catalog",
                     len(items),
@@ -289,6 +301,43 @@ def register_ui(ctx: CoreContext) -> None:
                                             icon="receipt",
                                             on_click=_invoice,
                                             color="primary",
+                                        ).props("dense")
+
+                        invoiced_orders = [o for o in orders if o.status == "invoiced"]
+                        if can_pay and invoiced_orders:
+                            with ui.card().classes("w-full p-4 border border-slate-200 mt-2"):
+                                ui.label(
+                                    "Receive Customer Payments (DR Cash / CR AR via Outbox)"
+                                ).classes("text-sm font-semibold text-slate-700 mb-2")
+                                for inv_order in invoiced_orders:
+
+                                    async def _receive_payment(
+                                        oid: uuid.UUID = inv_order.id,
+                                        onum: str = inv_order.order_number,
+                                    ) -> None:
+                                        try:
+                                            await service.mark_order_paid(
+                                                tenant_id=user.tenant_id,
+                                                order_id=oid,
+                                                actor=user,
+                                            )
+                                        except (LookupError, ValueError) as exc:
+                                            notify_error(str(exc))
+                                            return
+                                        notify_success(f"Payment received for {onum}.")
+                                        ui.navigate.to("/sales")
+
+                                    with ui.row().classes("items-center justify-between w-full"):
+                                        ui.label(
+                                            f"{inv_order.order_number} · "
+                                            f"{inv_order.customer_name} · "
+                                            f"{inv_order.currency} {inv_order.total_amount:,.2f}"
+                                        ).classes("text-sm text-slate-700")
+                                        ui.button(
+                                            "Receive Payment",
+                                            icon="payments",
+                                            on_click=_receive_payment,
+                                            color="positive",
                                         ).props("dense")
 
                 with ui.tab_panel(won_tab).classes("p-0 pt-3 gap-3"):

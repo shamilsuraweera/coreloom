@@ -28,6 +28,7 @@ from modules.purchasing.schemas import (
 
 PO_RECEIVED = "purchasing.order.received"
 PO_BILLED = "purchasing.order.billed"
+PO_PAID = "purchasing.order.paid"
 
 
 def _to_po_read(
@@ -49,6 +50,7 @@ def _to_po_read(
         total_amount=order.total_amount,
         received_at=order.received_at,
         billed_at=order.billed_at,
+        paid_at=order.paid_at,
         notes=notes,
         metadata=dict(metadata or {}),
         lines=[
@@ -271,6 +273,75 @@ class PurchasingService:
                     "status": "billed",
                     "total_amount": str(order.total_amount),
                 },
+            )
+
+        details_map = await self._mongo.get_details_by_order_ids([order.id])
+        details = details_map.get(order.id)
+        return _to_po_read(
+            order,
+            notes=details.notes if details else "",
+            metadata=details.metadata if details else {},
+        )
+
+    async def pay_order(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        order_id: uuid.UUID,
+        actor: AuthenticatedUser | None = None,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> PurchaseOrderRead:
+        """Atomically pay a billed PO and emit `purchasing.order.paid` (DR AP / CR Cash)."""
+        async with self._pg.session() as session, session.begin():
+            order = await PurchaseOrderRepository(session).get_by_id(
+                tenant_id, order_id, for_update=True
+            )
+            if order is None:
+                raise LookupError(f"Purchase order '{order_id}' not found.")
+            if order.status != "billed":
+                raise ValueError(f"Only billed POs can be paid (got '{order.status}').")
+
+            now = datetime.now(UTC)
+            order.status = "paid"
+            order.paid_at = now
+            await session.flush()
+
+            await enqueue_event(
+                session,
+                DomainEvent(
+                    event_type=PO_PAID,
+                    aggregate_type="purchase_order",
+                    aggregate_id=order.id,
+                    tenant_id=tenant_id,
+                    payload={
+                        "order_id": str(order.id),
+                        "tenant_id": str(tenant_id),
+                        "po_number": order.po_number,
+                        "paid_date": now.date().isoformat(),
+                        "vendor_code": order.vendor_code,
+                        "vendor_name": order.vendor_name,
+                        "currency": order.currency,
+                        "total_amount": str(order.total_amount),
+                    },
+                ),
+                notify=notify,
+            )
+
+        if record_audit:
+            await self._audit.record(
+                module="purchasing",
+                action="order.paid",
+                resource_type="purchase_order",
+                resource_id=order.id,
+                summary=(
+                    f"Paid vendor bill for {order.po_number} "
+                    f"({order.currency} {order.total_amount:.2f})"
+                ),
+                tenant_id=tenant_id,
+                actor_id=actor.user_id if actor else None,
+                actor_email=actor.email if actor else None,
+                after_snapshot={"status": "paid", "total_amount": str(order.total_amount)},
             )
 
         details_map = await self._mongo.get_details_by_order_ids([order.id])

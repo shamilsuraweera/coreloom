@@ -26,6 +26,7 @@ OrderWriteUser = Annotated[AuthenticatedUser, Depends(require_api_permission("sa
 OrderInvoiceUser = Annotated[
     AuthenticatedUser, Depends(require_api_permission("sales:order:invoice"))
 ]
+OrderPayUser = Annotated[AuthenticatedUser, Depends(require_api_permission("sales:order:pay"))]
 
 
 @router.get("/orders", response_model=list[OrderRead])
@@ -50,6 +51,21 @@ async def invoice_order(order_id: uuid.UUID, user: OrderInvoiceUser) -> OrderRea
     service = SalesService(get_postgres_manager())
     try:
         return await service.invoice_order(
+            tenant_id=user.tenant_id,
+            order_id=order_id,
+            actor=user,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/orders/{order_id}/pay", response_model=OrderRead)
+async def pay_order(order_id: uuid.UUID, user: OrderPayUser) -> OrderRead:
+    service = SalesService(get_postgres_manager())
+    try:
+        return await service.mark_order_paid(
             tenant_id=user.tenant_id,
             order_id=order_id,
             actor=user,

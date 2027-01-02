@@ -15,7 +15,9 @@ __all__ = [
     "handle_item_created",
     "handle_partner_created",
     "handle_purchase_order_billed",
+    "handle_purchase_order_paid",
     "handle_sales_order_invoiced",
+    "handle_sales_order_paid",
 ]
 
 
@@ -37,6 +39,12 @@ async def handle_sales_order_invoiced(event: DomainEvent) -> None:
     await service.post_sales_invoice_journal(event)
 
 
+async def handle_sales_order_paid(event: DomainEvent) -> None:
+    """Auto-post DR Cash & Bank / CR Accounts Receivable for paid sales orders."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_sales_payment_journal(event)
+
+
 async def handle_expense_approved(event: DomainEvent) -> None:
     """Auto-post DR Expense / CR Accounts Payable for approved expenses."""
     service = AccountingService(get_postgres_manager())
@@ -53,6 +61,12 @@ async def handle_purchase_order_billed(event: DomainEvent) -> None:
     """Auto-post DR Operating Expenses / CR Accounts Payable for billed purchase orders."""
     service = AccountingService(get_postgres_manager())
     await service.post_purchase_bill_journal(event)
+
+
+async def handle_purchase_order_paid(event: DomainEvent) -> None:
+    """Auto-post DR Accounts Payable / CR Cash & Bank for paid purchase orders."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_purchase_payment_journal(event)
 
 
 async def handle_credit_bill_issued(event: DomainEvent) -> None:

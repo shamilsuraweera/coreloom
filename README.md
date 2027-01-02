@@ -16,8 +16,10 @@ It includes foundational core services and eight connected business modules (`ma
   ```text
   master_data ──(item.created / partner.created)──► sales, purchasing, inventory, crm, expenses, accounting, credit_bills
   sales ──(sales.order.invoiced)──────────────────► accounting (DR 1200 AR / CR 4000·4100 Rev), crm, inventory, credit_bills
+        └──(sales.order.paid)─────────────────────► accounting (DR 1000 Cash / CR 1200 AR)
   purchasing ──(purchasing.order.received)────────► inventory (auto-receives product stock)
-             └──(purchasing.order.billed)─────────► accounting (DR 5000 Exp / CR 2000 AP), credit_bills
+             ├──(purchasing.order.billed)─────────► accounting (DR 5000 Exp / CR 2000 AP), credit_bills
+             └──(purchasing.order.paid)───────────► accounting (DR 2000 AP / CR 1000 Cash)
   expenses ──(expenses.expense.approved)──────────► accounting (DR 5000 Exp / CR 2000 AP), credit_bills
            └──(expenses.expense.paid)─────────────► accounting (DR 2000 AP / CR 1000 Cash)
   credit_bills ──(credit_bills.bill.issued)───────► accounting (vendor: DR 2000 AP / CR 5000 Exp; customer: DR 4000 Rev / CR 1200 AR)
@@ -73,10 +75,10 @@ cp .env.example .env
 # 2. Install locked dependencies into .venv
 uv sync
 
-# 3. Run database migrations (0001 → 0009)
+# 3. Run database migrations (0001 → 0010)
 uv run alembic upgrade head
 
-# 4. Seed default tenant, RBAC permissions/roles (37 permissions), and bootstrap admin user
+# 4. Seed default tenant, RBAC permissions/roles (39 permissions), and bootstrap admin user
 uv run python -m core.seed --email admin@coreloom.local --password "your-strong-password"
 ```
 
@@ -131,7 +133,7 @@ coreloom/
 │   ├── crm/               # Lead pipeline, MongoDB activity timelines & synced sales revenue
 │   ├── inventory/         # ACID stock balances, movement ledger & auto-receipts/deductions
 │   └── expenses/          # Expense categories, approvals, receipts & AP/cash accounting sync
-├── migrations/            # Async Alembic migrations (0001 → 0009)
+├── migrations/            # Async Alembic migrations (0001 → 0010)
 ├── tests/
 │   ├── unit/              # Boundary AST checks, kernel, RBAC, auth, audit zstd, event bus, schemas
 │   └── integration/       # Live PostgreSQL 19, MongoDB 9, outbox worker & full cross-module E2E tests

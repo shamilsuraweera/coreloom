@@ -49,6 +49,7 @@ class SalesOrder(UUID7PrimaryKeyMixin, TimestampMixin, Base):
         Numeric(14, 2), default=Decimal("0.00"), nullable=False
     )
     invoiced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
 
     lines: Mapped[list[SalesOrderLine]] = relationship(
