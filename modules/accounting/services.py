@@ -196,11 +196,24 @@ class AccountingService:
                 tenant_id=tenant_id,
                 payload={
                     "entry_id": str(entry.id),
+                    "tenant_id": str(tenant_id),
                     "entry_number": entry.entry_number,
                     "entry_date": entry.entry_date.isoformat(),
+                    "description": entry.description,
+                    "reference": entry.reference,
                     "total_debit": str(total_debit),
                     "total_credit": str(total_credit),
                     "line_count": len(entry.lines),
+                    "lines": [
+                        {
+                            "account_code": accounts_by_code[line_in.account_code].code,
+                            "account_name": accounts_by_code[line_in.account_code].name,
+                            "account_type": accounts_by_code[line_in.account_code].account_type,
+                            "debit": str(line.debit),
+                            "credit": str(line.credit),
+                        }
+                        for line, line_in in zip(entry.lines, data.lines, strict=True)
+                    ],
                 },
             )
             await enqueue_event(session, event, notify=notify)
