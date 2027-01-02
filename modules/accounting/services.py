@@ -568,6 +568,108 @@ class AccountingService:
             record_audit=record_audit,
         )
 
+    async def post_credit_bill_issued_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post AP/AR reversal journal for `credit_bills.bill.issued`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        credit_number = str(p["credit_number"]).strip().upper()
+        entry_number = f"CBN-{credit_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        bill_type = str(p.get("bill_type", "vendor_credit"))
+        if bill_type == "customer_credit":
+            dr_code, cr_code = "4000", "1200"
+            desc = f"Customer Credit Note {credit_number}"
+        else:
+            dr_code, cr_code = "2000", "5000"
+            desc = f"Vendor Credit Bill {credit_number}"
+
+        bill_date = date.fromisoformat(str(p["bill_date"])) if p.get("bill_date") else date.today()
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=f"{desc} — {p.get('reason', '')}".strip(),
+                entry_date=bill_date,
+                reference=p.get("reference_doc") or credit_number,
+                lines=[
+                    JournalLineInput(account_code=dr_code, debit=total_amount, memo=credit_number),
+                    JournalLineInput(account_code=cr_code, credit=total_amount, memo=credit_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
+    async def post_credit_bill_refunded_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post cash refund settlement for `credit_bills.bill.refunded`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        credit_number = str(p["credit_number"]).strip().upper()
+        entry_number = f"CBR-{credit_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        bill_type = str(p.get("bill_type", "vendor_credit"))
+        if bill_type == "customer_credit":
+            dr_code, cr_code = "1200", "1000"
+            desc = f"Customer Refund {credit_number}"
+        else:
+            dr_code, cr_code = "1000", "2000"
+            desc = f"Vendor Refund {credit_number}"
+
+        refund_date = (
+            date.fromisoformat(str(p["refund_date"])) if p.get("refund_date") else date.today()
+        )
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=desc,
+                entry_date=refund_date,
+                reference=credit_number,
+                lines=[
+                    JournalLineInput(account_code=dr_code, debit=total_amount, memo=credit_number),
+                    JournalLineInput(account_code=cr_code, credit=total_amount, memo=credit_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
         docs = await self._projections.list_item_projections(tenant_id)
         return [

@@ -51,7 +51,7 @@ def test_crm_manifest_and_full_suite_subscribers_bind_strictly() -> None:
     registry = ModuleRegistry()
     registry.discover_and_load(["master_data", "accounting", "sales", "crm"])
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 10
+    assert registry.bind_event_subscribers(bus, strict=True) == 12
     subs = bus.subscriber_map()
     assert len(subs["master_data.partner.created"]) == 3
     assert len(subs["sales.order.invoiced"]) == 2

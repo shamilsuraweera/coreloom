@@ -62,7 +62,7 @@ def test_purchasing_manifest_and_full_7_module_subscribers() -> None:
         ["master_data", "accounting", "sales", "crm", "inventory", "expenses", "purchasing"]
     )
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 16
+    assert registry.bind_event_subscribers(bus, strict=True) == 18
     subs = bus.subscriber_map()
     assert len(subs["master_data.item.created"]) == 4
     assert len(subs["master_data.partner.created"]) == 5

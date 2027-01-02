@@ -23,6 +23,8 @@ MANIFEST = ModuleManifest(
         "expenses.expense.approved": "modules.accounting.events.handle_expense_approved",
         "expenses.expense.paid": "modules.accounting.events.handle_expense_paid",
         "purchasing.order.billed": "modules.accounting.events.handle_purchase_order_billed",
+        "credit_bills.bill.issued": "modules.accounting.events.handle_credit_bill_issued",
+        "credit_bills.bill.refunded": "modules.accounting.events.handle_credit_bill_refunded",
     },
     register_routes=register_routes,
     register_ui=register_ui,
