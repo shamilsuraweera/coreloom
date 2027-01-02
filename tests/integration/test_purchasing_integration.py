@@ -63,7 +63,7 @@ async def test_procure_to_pay_full_event_driven_workflow() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 28
+    assert registry.bind_event_subscribers(bus, strict=True) == 29
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

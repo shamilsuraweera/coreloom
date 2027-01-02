@@ -38,6 +38,7 @@ class Settings(BaseSettings):
             "vendor_bills",
             "reporting",
             "customer_invoices",
+            "banking",
         ]
     )
 

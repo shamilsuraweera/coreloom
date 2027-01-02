@@ -8,6 +8,7 @@ from modules.accounting.services import JOURNAL_POSTED, AccountingService
 
 __all__ = [
     "JOURNAL_POSTED",
+    "handle_bank_adjustment_posted",
     "handle_credit_bill_issued",
     "handle_credit_bill_refunded",
     "handle_customer_invoice_paid",
@@ -107,3 +108,9 @@ async def handle_customer_invoice_paid(event: DomainEvent) -> None:
     """Auto-post DR Cash & Bank / CR Accounts Receivable for customer receipts."""
     service = AccountingService(get_postgres_manager())
     await service.post_customer_invoice_paid_journal(event)
+
+
+async def handle_bank_adjustment_posted(event: DomainEvent) -> None:
+    """Auto-post bank fee or interest income adjustment journals."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_bank_adjustment_journal(event)

@@ -2,7 +2,7 @@
 
 **Coreloom** is a 100% Python unified business application suite built as a **modular monolith** (Core Kernel + pluggable domain modules).
 
-It includes foundational core services and **11 connected business modules** (`master_data`, `accounting`, `sales`, `customer_invoices`, `purchasing`, `vendor_bills`, `credit_bills`, `crm`, `inventory`, `expenses`, and `reporting`), with **100% of domain events wired** (**41 live subscriber bindings**), and is designed to keep growing into a broad ERP suite—all running inside a single, cohesive, config-driven platform.
+It includes foundational core services and **12 connected business modules** (`master_data`, `accounting`, `sales`, `customer_invoices`, `purchasing`, `vendor_bills`, `credit_bills`, `banking`, `crm`, `inventory`, `expenses`, and `reporting`), with **100% of domain events wired** (**43 live subscriber bindings**), and is designed to keep growing into a broad ERP suite—all running inside a single, cohesive, config-driven platform.
 
 ---
 
@@ -12,7 +12,7 @@ It includes foundational core services and **11 connected business modules** (`m
   - `core/` provides the dynamic module registry (`kernel.py`), authentication (`auth.py`), RBAC (`Module -> Resource -> Action` in `rbac.py`), shared FastAPI auth/RBAC dependencies (`api_deps.py`), multi-tenant foundation (`tenant.py`), bounded MongoDB audit logging with stdlib `compression.zstd` exports (`audit.py`), internal event bus + transactional outbox worker (`events.py`), idempotent replay (`backfill.py`), and shared NiceGUI/FastAPI shell (`ui/`, `main.py`).
   - `modules/` contains self-contained pluggable business apps enabled via `ENABLED_MODULES` in `.env` and exposing a declarative `ModuleManifest`.
   - **Strict boundaries:** Modules never import another module's database models or repositories directly (enforced by an AST test in `tests/unit/test_boundaries.py`).
-- **Event-Driven Integrations (100% of emitted events subscribed — 41 bindings):**
+- **Event-Driven Integrations (100% of emitted events subscribed — 43 bindings):**
   ```text
   master_data ──(item.created / partner.created)──► sales, customer_invoices, purchasing, vendor_bills, inventory, crm, expenses, accounting, credit_bills
   sales ──(sales.order.invoiced)──────────────────► accounting (DR 1200 AR / CR 4000·4100 Rev), crm, inventory, credit_bills, customer_invoices
@@ -28,10 +28,11 @@ It includes foundational core services and **11 connected business modules** (`m
            └──(expenses.expense.paid)─────────────► accounting (DR 2000 AP / CR 1000 Cash)
   credit_bills ──(credit_bills.bill.issued)───────► accounting (AP/AR reversal), vendor_bills & customer_invoices (offsets balance_due)
                └──(credit_bills.bill.refunded)────► accounting (cash refund settlement vs AP/AR)
+  banking ──(banking.adjustment.posted)───────────► accounting (DR/CR 1000 Cash vs fee 5000 / interest 4100)
   crm ──(crm.lead.won)────────────────────────────► master_data (auto-creates customer if unlinked) & sales (Won CRM Deals queue)
   inventory ──(inventory.stock.low)───────────────► purchasing (opens reorder alert)
             └──(inventory.stock.adjusted)─────────► purchasing (auto-resolves alert on restock)
-  accounting ──(accounting.journal.posted)────────► reporting (CQRS P&L, Balance Sheet & Cash Flow read models)
+  accounting ──(accounting.journal.posted)────────► reporting (CQRS P&L, Balance Sheet & Cash Flow) & banking (cash ledger movements)
   ```
 - **Polyglot Persistence:**
   - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data across `core` + transactional modules and `core_outbox_events`.
@@ -53,10 +54,11 @@ It includes foundational core services and **11 connected business modules** (`m
 | **Purchasing** (`purchasing`) | Ready | Purchase orders (`draft` → `received` → `billed` → `paid`), low-stock reorder alerts (`/purchasing`) |
 | **Vendor Bills** (`vendor_bills`) | Ready | Unified AP ledger (standalone + PO-synced), aging (`1-30d`/`31-60d`/`60+d`), partial payments, credit offsets (`/vendor-bills`) |
 | **Credit Bills** (`credit_bills`) | Ready | Vendor credit bills & customer credit notes reversing AP/AR + cash refunds (`/credit-bills`) |
+| **Banking** (`banking`) | Ready | Bank accounts, idempotent CSV statement import, auto-matching, fee/interest adjustments & reconciliation snapshots (`/banking`) |
 | **CRM** (`crm`) | Ready | Lead pipeline, MongoDB activity timelines, emits `crm.lead.won`, synced revenue (`/crm`) |
 | **Inventory** (`inventory`) | Ready | ACID stock balances & movement ledger, MongoDB warehouse/bin metadata, low-stock alerts (`/inventory`) |
 | **Expenses** (`expenses`) | Ready | Expense categories, approval/payment workflow, MongoDB receipt details (`/expenses`) |
-| **Future Modules** | Planned | HR & Payroll, Banking & Reconciliation, Manufacturing/BOM |
+| **Future Modules** | Planned | HR & Payroll, Manufacturing/BOM |
 
 ---
 
@@ -65,12 +67,12 @@ It includes foundational core services and **11 connected business modules** (`m
 ```bash
 cp .env.example .env
 uv sync
-uv run alembic upgrade head                                                    # 0001 → 0012
-uv run python -m core.seed --email admin@coreloom.local --password "change-me" # 49 RBAC permissions
+uv run alembic upgrade head                                                    # 0001 → 0013
+uv run python -m core.seed --email admin@coreloom.local --password "change-me" # 53 RBAC permissions
 uv run uvicorn core.main:app --host 127.0.0.1 --port 8080 --reload
 ```
 
-- **Web UI:** http://127.0.0.1:8080/ (`/master-data`, `/purchasing`, `/vendor-bills`, `/credit-bills`, `/inventory`, `/expenses`, `/crm`, `/sales`, `/customer-invoices`, `/accounting`, `/reporting`, `/admin/*`)
+- **Web UI:** http://127.0.0.1:8080/ (`/master-data`, `/purchasing`, `/vendor-bills`, `/credit-bills`, `/banking`, `/inventory`, `/expenses`, `/crm`, `/sales`, `/customer-invoices`, `/accounting`, `/reporting`, `/admin/*`)
 - **Health endpoint:** http://127.0.0.1:8080/health
 
 ### Quality Checks, Backfill & Tests
@@ -89,7 +91,7 @@ uv run pytest -v
 ```text
 coreloom/
 ├── core/                  # Kernel, auth, RBAC, API deps, tenant, audit, events, backfill, DB pools, UI shell
-├── modules/               # 11 self-contained pluggable business modules
+├── modules/               # 12 self-contained pluggable business modules
 │   ├── master_data/       # Catalog items, partners & dynamic MongoDB attributes
 │   ├── accounting/        # Chart of accounts, double-entry journals & trial balance
 │   ├── reporting/         # CQRS P&L, Balance Sheet, Cash Flow & CSV/Zstd exports
@@ -98,10 +100,11 @@ coreloom/
 │   ├── purchasing/        # Purchase orders, goods receipt, billing, vendor payments & reorder alerts
 │   ├── vendor_bills/      # Unified AP bills ledger, aging, partial payments & PO/credit sync
 │   ├── credit_bills/      # Vendor credit bills, customer credit notes & AP/AR reversals
+│   ├── banking/           # Bank accounts, CSV statements, auto-matching & reconciliation
 │   ├── crm/               # Lead pipeline, MongoDB activity timelines & synced sales revenue
 │   ├── inventory/         # ACID stock balances, movement ledger & auto-receipts/deductions
 │   └── expenses/          # Expense categories, approvals, receipts & AP/cash accounting sync
-├── migrations/            # Async Alembic migrations (0001 → 0012)
+├── migrations/            # Async Alembic migrations (0001 → 0013)
 ├── tests/                 # Unit (AST boundary + schemas) & live PostgreSQL/MongoDB E2E tests
 ├── alembic.ini
 ├── pyproject.toml

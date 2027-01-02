@@ -62,7 +62,7 @@ def test_credit_bills_manifest_and_full_8_module_subscribers() -> None:
         ]
     )
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 32
+    assert registry.bind_event_subscribers(bus, strict=True) == 33
     subs = bus.subscriber_map()
     assert "credit_bills.bill.issued" in subs
     assert "credit_bills.bill.refunded" in subs

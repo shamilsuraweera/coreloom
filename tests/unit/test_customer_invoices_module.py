@@ -81,7 +81,7 @@ def test_customer_invoices_manifest_and_full_11_module_subscribers() -> None:
         ]
     )
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 41
+    assert registry.bind_event_subscribers(bus, strict=True) == 42
     subs = bus.subscriber_map()
     assert "customer_invoices.invoice.posted" in subs
     assert "customer_invoices.invoice.paid" in subs

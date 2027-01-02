@@ -98,7 +98,7 @@ async def test_customer_invoices_partial_payment_credit_offset_and_so_sync() -> 
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 41
+    assert registry.bind_event_subscribers(bus, strict=True) == 42
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

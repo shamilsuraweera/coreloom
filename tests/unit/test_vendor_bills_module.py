@@ -66,7 +66,7 @@ def test_vendor_bills_manifest_and_full_9_module_subscribers() -> None:
         ]
     )
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 36
+    assert registry.bind_event_subscribers(bus, strict=True) == 37
     subs = bus.subscriber_map()
     assert "vendor_bills.bill.posted" in subs
     assert "vendor_bills.bill.paid" in subs

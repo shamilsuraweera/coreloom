@@ -954,6 +954,72 @@ class AccountingService:
             record_audit=record_audit,
         )
 
+    async def post_bank_adjustment_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post bank fee/interest adjustment for `banking.adjustment.posted`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        ext_ref = str(p["external_ref"]).strip().upper()
+        entry_number = f"BNKADJ-{ext_ref[:55]}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        amount = Decimal(str(p["amount"])).quantize(Decimal("0.01"))
+        if amount <= 0:
+            return None
+
+        direction = str(p.get("direction", "outflow"))
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        req_bank_gl = str(p.get("gl_account_code") or "1000").strip().upper()
+        req_offset_gl = (
+            str(p.get("offset_account_code") or ("5000" if direction == "outflow" else "4100"))
+            .strip()
+            .upper()
+        )
+        async with self._pg.session() as session:
+            found = await AccountRepository(session).get_by_codes(
+                tenant_id, [req_bank_gl, req_offset_gl]
+            )
+        bank_gl = req_bank_gl if req_bank_gl in found else "1000"
+        default_off = "5000" if direction == "outflow" else "4100"
+        offset_gl = req_offset_gl if req_offset_gl in found else default_off
+
+        txn_date = date.fromisoformat(str(p["txn_date"])) if p.get("txn_date") else date.today()
+        desc = str(p.get("description") or f"Bank Adjustment {ext_ref}").strip()
+        if direction == "outflow":
+            lines = [
+                JournalLineInput(account_code=offset_gl, debit=amount, memo=ext_ref),
+                JournalLineInput(account_code=bank_gl, credit=amount, memo=ext_ref),
+            ]
+        else:
+            lines = [
+                JournalLineInput(account_code=bank_gl, debit=amount, memo=ext_ref),
+                JournalLineInput(account_code=offset_gl, credit=amount, memo=ext_ref),
+            ]
+
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=f"Bank Adjustment ({direction}) — {desc}"[:250],
+                entry_date=txn_date,
+                reference=ext_ref,
+                lines=lines,
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
         docs = await self._projections.list_item_projections(tenant_id)
         return [

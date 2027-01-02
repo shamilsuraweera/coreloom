@@ -45,7 +45,7 @@ async def test_order_to_cash_full_event_driven_workflow() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 18
+    assert registry.bind_event_subscribers(bus, strict=True) == 19
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

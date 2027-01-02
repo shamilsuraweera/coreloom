@@ -33,6 +33,7 @@ MANIFEST = ModuleManifest(
             "modules.accounting.events.handle_customer_invoice_posted"
         ),
         "customer_invoices.invoice.paid": "modules.accounting.events.handle_customer_invoice_paid",
+        "banking.adjustment.posted": "modules.accounting.events.handle_bank_adjustment_posted",
     },
     register_routes=register_routes,
     register_ui=register_ui,
