@@ -151,7 +151,7 @@ coreloom/
 2. Communicate with other modules strictly via `core/events.py` (outbox domain events) or explicit public service contracts—never import another module's `models_pg`, `models_mongo`, or `repositories`.
 3. Add an Alembic migration under `migrations/versions/`.
 4. Add `"<module_name>"` to `ENABLED_MODULES` in `.env` (and `.env.example` / `core/config.py`).
-5. Run `uv run alembic upgrade head`, `uv run python -m core.seed` (to sync new RBAC permissions), `uv run ruff check .`, and `uv run pytest -v`.
+5. Run `uv run alembic upgrade head`, `uv run python -m core.seed` (to sync new RBAC permissions), `uv run python -m core.backfill` (to replay past outbox events into the new module's projections idempotently), `uv run ruff check .`, and `uv run pytest -v`.
 6. Update the modules table, layout, and roadmap in this `README.md`.
 
 ---

@@ -59,15 +59,19 @@ class CrmMongoRepository:
         summary: str,
         actor_email: str | None = None,
         metadata: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
     ) -> CrmActivityTimelineDocument:
         now = datetime.now(UTC)
+        meta = dict(metadata or {})
+        if idempotency_key:
+            meta["idempotency_key"] = idempotency_key
         entry = {
             "activity_id": str(uuid.uuid7()),
             "activity_type": activity_type,
             "summary": summary,
             "actor_email": actor_email,
             "occurred_at": now.isoformat(),
-            "metadata": metadata or {},
+            "metadata": meta,
         }
         doc = await CrmActivityTimelineDocument.find_one({"lead_id": lead_id})
         if doc is None:
@@ -78,6 +82,11 @@ class CrmMongoRepository:
             )
             await doc.insert()
         else:
+            if idempotency_key and any(
+                (e.get("metadata") or {}).get("idempotency_key") == idempotency_key
+                for e in doc.entries
+            ):
+                return doc
             doc.entries.append(entry)
             doc.updated_at = now
             await doc.save()

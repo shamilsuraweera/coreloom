@@ -287,6 +287,7 @@ class CrmService:
                 summary=f"Sales order {order_number} invoiced ({currency} {total_amount})",
                 actor_email="system@coreloom",
                 metadata={"order_number": order_number, "total_amount": total_amount},
+                idempotency_key=f"sale_invoiced:{event.event_id}",
             )
 
     async def list_partner_projections(
