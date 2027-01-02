@@ -6,7 +6,12 @@ from core.database import get_postgres_manager
 from core.events import DomainEvent
 from modules.sales.services import ORDER_INVOICED, SalesService
 
-__all__ = ["ORDER_INVOICED", "handle_item_created", "handle_partner_created"]
+__all__ = [
+    "ORDER_INVOICED",
+    "handle_crm_lead_won",
+    "handle_item_created",
+    "handle_partner_created",
+]
 
 
 async def handle_item_created(event: DomainEvent) -> None:
@@ -17,3 +22,8 @@ async def handle_item_created(event: DomainEvent) -> None:
 async def handle_partner_created(event: DomainEvent) -> None:
     """Sync customer/both master_data partners into sales' MongoDB customer projection."""
     await SalesService(get_postgres_manager()).sync_customer_projection(event)
+
+
+async def handle_crm_lead_won(event: DomainEvent) -> None:
+    """Queue won CRM deals in MongoDB for follow-up sales order creation."""
+    await SalesService(get_postgres_manager()).sync_won_deal(event)

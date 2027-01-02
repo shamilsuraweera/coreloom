@@ -49,6 +49,7 @@ def register_ui(ctx: CoreContext) -> None:
         orders = await service.list_orders(user.tenant_id)
         vendors = await service.list_vendor_options(user.tenant_id)
         items = await service.list_item_options(user.tenant_id)
+        alerts = await service.list_reorder_alerts(user.tenant_id)
 
         can_write = has_permission(
             user.permissions, "purchasing:order:write", is_superuser=user.is_superuser
@@ -185,6 +186,7 @@ def register_ui(ctx: CoreContext) -> None:
 
             with ui.tabs().classes("w-full") as tabs:
                 orders_tab = ui.tab("Purchase Orders", icon="shopping_bag")
+                alerts_tab = ui.tab(f"Reorder Alerts ({len(alerts)})", icon="warning")
                 synced_tab = ui.tab("Synced Master Data", icon="sync")
 
             with ui.tab_panels(tabs, value=orders_tab).classes("w-full bg-transparent"):
@@ -299,6 +301,46 @@ def register_ui(ctx: CoreContext) -> None:
                                                     on_click=_bill,
                                                     color="primary",
                                                 ).props("dense")
+
+                with ui.tab_panel(alerts_tab).classes("p-0 pt-3 gap-3"):
+                    if not alerts:
+                        empty_state(
+                            "check_circle",
+                            "No open reorder alerts",
+                            "Low-stock alerts from Inventory appear here and resolve on restock.",
+                        )
+                    else:
+                        data_table(
+                            columns=[
+                                {"name": "sku", "label": "SKU", "field": "sku", "align": "left"},
+                                {"name": "name", "label": "Item", "field": "name", "align": "left"},
+                                {
+                                    "name": "on_hand",
+                                    "label": "On Hand",
+                                    "field": "on_hand",
+                                    "align": "right",
+                                },
+                                {
+                                    "name": "reorder_level",
+                                    "label": "Reorder",
+                                    "field": "reorder_level",
+                                    "align": "right",
+                                },
+                                {
+                                    "name": "status",
+                                    "label": "Status",
+                                    "field": "status",
+                                    "align": "left",
+                                },
+                                {
+                                    "name": "updated_at",
+                                    "label": "Updated",
+                                    "field": "updated_at",
+                                    "align": "left",
+                                },
+                            ],
+                            rows=alerts,
+                        )
 
                 with ui.tab_panel(synced_tab).classes("p-0 pt-3 gap-4"):
                     ui.label("Synced Vendors from master_data (MongoDB)").classes(

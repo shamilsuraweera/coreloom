@@ -49,6 +49,7 @@ def register_ui(ctx: CoreContext) -> None:
         orders = await service.list_orders(user.tenant_id)
         customers = await service.list_customer_options(user.tenant_id)
         items = await service.list_item_options(user.tenant_id)
+        won_deals = await service.list_won_deals(user.tenant_id)
 
         can_write = has_permission(
             user.permissions, "sales:order:write", is_superuser=user.is_superuser
@@ -187,6 +188,7 @@ def register_ui(ctx: CoreContext) -> None:
 
             with ui.tabs().classes("w-full") as tabs:
                 orders_tab = ui.tab("Orders", icon="shopping_cart")
+                won_tab = ui.tab(f"Won CRM Deals ({len(won_deals)})", icon="emoji_events")
                 catalog_tab = ui.tab("Synced Master Data", icon="sync")
 
             with ui.tab_panels(tabs, value=orders_tab).classes("w-full bg-transparent"):
@@ -288,6 +290,56 @@ def register_ui(ctx: CoreContext) -> None:
                                             on_click=_invoice,
                                             color="primary",
                                         ).props("dense")
+
+                with ui.tab_panel(won_tab).classes("p-0 pt-3 gap-3"):
+                    if not won_deals:
+                        empty_state(
+                            "emoji_events",
+                            "No won CRM deals yet",
+                            "Mark a lead Won in CRM to queue it here automatically.",
+                        )
+                    else:
+                        data_table(
+                            columns=[
+                                {
+                                    "name": "lead_number",
+                                    "label": "Lead #",
+                                    "field": "lead_number",
+                                    "align": "left",
+                                },
+                                {
+                                    "name": "company_name",
+                                    "label": "Company",
+                                    "field": "company_name",
+                                    "align": "left",
+                                },
+                                {
+                                    "name": "contact_name",
+                                    "label": "Contact",
+                                    "field": "contact_name",
+                                    "align": "left",
+                                },
+                                {
+                                    "name": "expected_value",
+                                    "label": "Value",
+                                    "field": "expected_value",
+                                    "align": "right",
+                                },
+                                {
+                                    "name": "partner_code",
+                                    "label": "Customer",
+                                    "field": "partner_code",
+                                    "align": "left",
+                                },
+                                {
+                                    "name": "synced_at",
+                                    "label": "Synced At",
+                                    "field": "synced_at",
+                                    "align": "left",
+                                },
+                            ],
+                            rows=won_deals,
+                        )
 
                 with ui.tab_panel(catalog_tab).classes("p-0 pt-3 gap-4"):
                     ui.label("Synced Customers from master_data (MongoDB)").classes(

@@ -19,6 +19,8 @@ MANIFEST = ModuleManifest(
     event_subscribers={
         "master_data.item.created": "modules.purchasing.events.handle_item_created",
         "master_data.partner.created": "modules.purchasing.events.handle_partner_created",
+        "inventory.stock.low": "modules.purchasing.events.handle_stock_low",
+        "inventory.stock.adjusted": "modules.purchasing.events.handle_stock_adjusted",
     },
     register_routes=register_routes,
     register_ui=register_ui,

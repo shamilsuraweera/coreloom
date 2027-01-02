@@ -13,6 +13,7 @@ from modules.sales.models_mongo import (
     SalesCustomerProjectionDocument,
     SalesItemProjectionDocument,
     SalesOrderDetailsDocument,
+    SalesWonDealDocument,
 )
 from modules.sales.models_pg import SalesOrder
 
@@ -155,6 +156,50 @@ class SalesProjectionRepository:
             await SalesItemProjectionDocument.find({"tenant_id": tenant_id})
             .sort("-synced_at")
             .to_list()
+        )
+
+    async def upsert_won_deal(
+        self,
+        *,
+        lead_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        lead_number: str,
+        company_name: str,
+        contact_name: str,
+        expected_value: str,
+        currency: str,
+        partner_code: str | None,
+        source_event_id: uuid.UUID,
+    ) -> SalesWonDealDocument:
+        now = datetime.now(UTC)
+        doc = await SalesWonDealDocument.find_one({"lead_id": lead_id})
+        if doc is None:
+            doc = SalesWonDealDocument(
+                lead_id=lead_id,
+                tenant_id=tenant_id,
+                lead_number=lead_number,
+                company_name=company_name,
+                contact_name=contact_name,
+                expected_value=expected_value,
+                currency=currency,
+                partner_code=partner_code,
+                source_event_id=source_event_id,
+                synced_at=now,
+            )
+            await doc.insert()
+        else:
+            doc.company_name = company_name
+            doc.expected_value = expected_value
+            doc.partner_code = partner_code
+            doc.source_event_id = source_event_id
+            doc.synced_at = now
+            doc.updated_at = now
+            await doc.save()
+        return doc
+
+    async def list_won_deals(self, tenant_id: uuid.UUID) -> list[SalesWonDealDocument]:
+        return (
+            await SalesWonDealDocument.find({"tenant_id": tenant_id}).sort("-synced_at").to_list()
         )
 
     async def list_customers(self, tenant_id: uuid.UUID) -> list[SalesCustomerProjectionDocument]:

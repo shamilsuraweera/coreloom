@@ -70,6 +70,11 @@ async def synced_customers(user: OrderReadUser) -> list[SalesCustomerOption]:
     return await SalesService(get_postgres_manager()).list_customer_options(user.tenant_id)
 
 
+@router.get("/won-deals")
+async def won_deals(user: OrderReadUser) -> list[dict[str, object]]:
+    return await SalesService(get_postgres_manager()).list_won_deals(user.tenant_id)
+
+
 def register_routes(app: FastAPI) -> None:
     """Mount sales REST routes on the host FastAPI application."""
     app.include_router(router)

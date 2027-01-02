@@ -16,6 +16,9 @@ MANIFEST = ModuleManifest(
         "master_data:partner:read",
         "master_data:partner:write",
     ),
+    event_subscribers={
+        "crm.lead.won": "modules.master_data.events.handle_crm_lead_won",
+    },
     register_routes=register_routes,
     register_ui=register_ui,
     pg_models_module="modules.master_data.models_pg",

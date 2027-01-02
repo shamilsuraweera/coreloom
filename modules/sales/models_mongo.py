@@ -56,3 +56,22 @@ class SalesOrderDetailsDocument(UUID7Document):
     class Settings:
         name = "sales_order_details"
         indexes: tuple[str, ...] = ("order_id", "tenant_id")
+
+
+class SalesWonDealDocument(UUID7Document):
+    """Event-synced won CRM deals ready to convert into sales orders."""
+
+    lead_id: uuid.UUID
+    tenant_id: uuid.UUID
+    lead_number: str
+    company_name: str
+    contact_name: str
+    expected_value: str
+    currency: str = "USD"
+    partner_code: str | None = None
+    source_event_id: uuid.UUID
+    synced_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    class Settings:
+        name = "sales_won_deals"
+        indexes: tuple[str, ...] = ("lead_id", "tenant_id", "lead_number")

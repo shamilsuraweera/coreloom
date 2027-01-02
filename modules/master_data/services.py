@@ -9,7 +9,6 @@ from core.audit import AuditService
 from core.auth import AuthenticatedUser
 from core.database import PostgresManager
 from core.events import DomainEvent, enqueue_event
-from modules.master_data.events import ITEM_CREATED, PARTNER_CREATED
 from modules.master_data.models_pg import MasterItem, MasterPartner
 from modules.master_data.repositories import (
     MasterItemAttributesRepository,
@@ -25,6 +24,9 @@ from modules.master_data.schemas import (
     PartnerRead,
     PartnerType,
 )
+
+ITEM_CREATED = "master_data.item.created"
+PARTNER_CREATED = "master_data.partner.created"
 
 
 class MasterDataService:
@@ -221,6 +223,37 @@ class MasterDataService:
             tags=profile_doc.tags,
             created_at=partner.created_at,
             updated_at=partner.updated_at,
+        )
+
+    async def ensure_customer_from_won_lead(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+    ) -> PartnerRead | None:
+        """Auto-create a customer partner when an unlinked CRM lead is marked won."""
+        p = event.payload
+        if p.get("partner_id"):
+            return None
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        lead_number = str(p["lead_number"]).strip().upper()
+        code = f"C-{lead_number}"[:64]
+
+        async with self._pg.session() as session:
+            existing = await MasterPartnerRepository(session).get_by_code(tenant_id, code)
+            if existing is not None:
+                return None
+
+        return await self.create_partner(
+            tenant_id=tenant_id,
+            data=PartnerCreate(
+                code=code,
+                name=str(p["company_name"]),
+                partner_type="customer",
+                tags=["from-crm"],
+                attributes={"source_lead": lead_number},
+            ),
+            notify=notify,
         )
 
     async def list_partners(self, tenant_id: uuid.UUID, *, limit: int = 200) -> list[PartnerRead]:

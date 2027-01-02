@@ -80,6 +80,15 @@ async def synced_vendors(user: PoReadUser) -> list[PurchaseVendorOption]:
     return await PurchasingService(get_postgres_manager()).list_vendor_options(user.tenant_id)
 
 
+@router.get("/alerts")
+async def reorder_alerts(
+    user: PoReadUser, include_resolved: bool = False
+) -> list[dict[str, object]]:
+    return await PurchasingService(get_postgres_manager()).list_reorder_alerts(
+        user.tenant_id, include_resolved=include_resolved
+    )
+
+
 def register_routes(app: FastAPI) -> None:
     """Mount purchasing REST routes on the host FastAPI application."""
     app.include_router(router)

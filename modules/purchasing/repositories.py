@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from modules.purchasing.models_mongo import (
     PurchaseItemProjectionDocument,
     PurchaseOrderDetailsDocument,
+    PurchaseReorderAlertDocument,
     PurchaseVendorProjectionDocument,
 )
 from modules.purchasing.models_pg import PurchaseOrder
@@ -166,6 +167,60 @@ class PurchasingMongoRepository:
             .sort("-synced_at")
             .to_list()
         )
+
+    async def upsert_reorder_alert(
+        self,
+        *,
+        item_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        sku: str,
+        name: str,
+        on_hand: str,
+        reorder_level: str,
+        source_event_id: uuid.UUID,
+    ) -> PurchaseReorderAlertDocument:
+        now = datetime.now(UTC)
+        doc = await PurchaseReorderAlertDocument.find_one({"item_id": item_id, "resolved": False})
+        if doc is None:
+            doc = PurchaseReorderAlertDocument(
+                item_id=item_id,
+                tenant_id=tenant_id,
+                sku=sku,
+                name=name,
+                on_hand=on_hand,
+                reorder_level=reorder_level,
+                resolved=False,
+                source_event_id=source_event_id,
+                updated_at=now,
+            )
+            await doc.insert()
+        else:
+            doc.on_hand = on_hand
+            doc.reorder_level = reorder_level
+            doc.source_event_id = source_event_id
+            doc.updated_at = now
+            await doc.save()
+        return doc
+
+    async def resolve_reorder_alerts(self, *, item_id: uuid.UUID, on_hand: str) -> int:
+        docs = await PurchaseReorderAlertDocument.find(
+            {"item_id": item_id, "resolved": False}
+        ).to_list()
+        now = datetime.now(UTC)
+        for doc in docs:
+            doc.on_hand = on_hand
+            doc.resolved = True
+            doc.updated_at = now
+            await doc.save()
+        return len(docs)
+
+    async def list_reorder_alerts(
+        self, tenant_id: uuid.UUID, *, include_resolved: bool = False
+    ) -> list[PurchaseReorderAlertDocument]:
+        query = {"tenant_id": tenant_id}
+        if not include_resolved:
+            query["resolved"] = False
+        return await PurchaseReorderAlertDocument.find(query).sort("-updated_at").to_list()
 
     async def list_vendors(self, tenant_id: uuid.UUID) -> list[PurchaseVendorProjectionDocument]:
         return (

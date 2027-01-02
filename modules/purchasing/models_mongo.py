@@ -56,3 +56,21 @@ class PurchaseOrderDetailsDocument(UUID7Document):
     class Settings:
         name = "po_order_details"
         indexes: tuple[str, ...] = ("order_id", "tenant_id")
+
+
+class PurchaseReorderAlertDocument(UUID7Document):
+    """Low-stock reorder alerts synced from inventory events."""
+
+    item_id: uuid.UUID
+    tenant_id: uuid.UUID
+    sku: str
+    name: str
+    on_hand: str
+    reorder_level: str
+    resolved: bool = False
+    source_event_id: uuid.UUID
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    class Settings:
+        name = "po_reorder_alerts"
+        indexes: tuple[str, ...] = ("item_id", "tenant_id", "resolved")

@@ -89,6 +89,13 @@ class MasterPartnerRepository:
         await self._session.flush()
         return partner
 
+    async def get_by_code(self, tenant_id: uuid.UUID, code: str) -> MasterPartner | None:
+        stmt = select(MasterPartner).where(
+            MasterPartner.tenant_id == tenant_id,
+            MasterPartner.code == code,
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
     async def list_for_tenant(
         self,
         tenant_id: uuid.UUID,

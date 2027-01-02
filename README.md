@@ -22,8 +22,9 @@ It includes foundational core services and eight connected business modules (`ma
            └──(expenses.expense.paid)─────────────► accounting (DR 2000 AP / CR 1000 Cash)
   credit_bills ──(credit_bills.bill.issued)───────► accounting (vendor: DR 2000 AP / CR 5000 Exp; customer: DR 4000 Rev / CR 1200 AR)
                └──(credit_bills.bill.refunded)────► accounting (cash refund settlement vs AP/AR)
-  crm ──(crm.lead.won)────────────────────────────► core_outbox_events
-  inventory ──(Receipt / Adjust / Issue)──────────► inventory.stock.adjusted & inventory.stock.low
+  crm ──(crm.lead.won)────────────────────────────► master_data (auto-creates customer if unlinked) & sales (Won CRM Deals queue)
+  inventory ──(inventory.stock.low)───────────────► purchasing (opens reorder alert)
+            └──(inventory.stock.adjusted)─────────► purchasing (auto-resolves alert on restock)
   ```
 - **Polyglot Persistence:**
   - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data—tenants, users, RBAC, catalog items/partners, sales/purchase orders, CRM leads, stock balances & movements, expenses, credit bills, double-entry financial ledgers, and `core_outbox_events`.

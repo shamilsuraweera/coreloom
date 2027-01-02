@@ -325,6 +325,50 @@ class PurchasingService:
             source_event_id=event.event_id,
         )
 
+    async def sync_low_stock_alert(self, event: DomainEvent) -> None:
+        """Create or update an open reorder alert when inventory drops to/below reorder level."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        await self._mongo.upsert_reorder_alert(
+            item_id=uuid.UUID(str(p["item_id"])),
+            tenant_id=tenant_id,
+            sku=str(p["sku"]),
+            name=str(p.get("name", p["sku"])),
+            on_hand=str(p["on_hand"]),
+            reorder_level=str(p["reorder_level"]),
+            source_event_id=event.event_id,
+        )
+
+    async def sync_stock_adjusted(self, event: DomainEvent) -> None:
+        """Auto-resolve open reorder alerts when stock rises above reorder level."""
+        p = event.payload
+        if "reorder_level" not in p or "on_hand" not in p:
+            return
+        on_hand = Decimal(str(p["on_hand"]))
+        reorder_level = Decimal(str(p["reorder_level"]))
+        if on_hand > reorder_level:
+            await self._mongo.resolve_reorder_alerts(
+                item_id=uuid.UUID(str(p["item_id"])),
+                on_hand=str(on_hand),
+            )
+
+    async def list_reorder_alerts(
+        self, tenant_id: uuid.UUID, *, include_resolved: bool = False
+    ) -> list[dict[str, object]]:
+        docs = await self._mongo.list_reorder_alerts(tenant_id, include_resolved=include_resolved)
+        return [
+            {
+                "id": str(d.item_id),
+                "sku": d.sku,
+                "name": d.name,
+                "on_hand": d.on_hand,
+                "reorder_level": d.reorder_level,
+                "status": "resolved" if d.resolved else "open",
+                "updated_at": d.updated_at.isoformat(timespec="seconds"),
+            }
+            for d in docs
+        ]
+
     async def list_item_options(self, tenant_id: uuid.UUID) -> list[PurchaseItemOption]:
         docs = await self._mongo.list_items(tenant_id)
         return [

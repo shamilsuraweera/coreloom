@@ -145,9 +145,11 @@ class InventoryService:
                     payload={
                         "item_id": str(item.item_id),
                         "sku": item.sku,
+                        "name": item.name,
                         "movement_type": movement_type,
                         "quantity_delta": str(quantity_delta),
                         "on_hand": str(item.on_hand),
+                        "reorder_level": str(item.reorder_level),
                         "reference": reference,
                     },
                 ),

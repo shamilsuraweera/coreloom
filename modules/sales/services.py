@@ -277,6 +277,38 @@ class SalesService:
             source_event_id=event.event_id,
         )
 
+    async def sync_won_deal(self, event: DomainEvent) -> None:
+        """Record a won CRM deal inside sales' MongoDB queue for order conversion."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        await self._projections.upsert_won_deal(
+            lead_id=uuid.UUID(str(p["lead_id"])),
+            tenant_id=tenant_id,
+            lead_number=str(p["lead_number"]),
+            company_name=str(p["company_name"]),
+            contact_name=str(p.get("contact_name", "")),
+            expected_value=str(p.get("expected_value", "0.00")),
+            currency=str(p.get("currency", "USD")),
+            partner_code=str(p["partner_code"]) if p.get("partner_code") else None,
+            source_event_id=event.event_id,
+        )
+
+    async def list_won_deals(self, tenant_id: uuid.UUID) -> list[dict[str, object]]:
+        docs = await self._projections.list_won_deals(tenant_id)
+        return [
+            {
+                "id": str(d.lead_id),
+                "lead_number": d.lead_number,
+                "company_name": d.company_name,
+                "contact_name": d.contact_name,
+                "expected_value": d.expected_value,
+                "currency": d.currency,
+                "partner_code": d.partner_code or "-",
+                "synced_at": d.synced_at.isoformat(timespec="seconds"),
+            }
+            for d in docs
+        ]
+
     async def list_item_options(self, tenant_id: uuid.UUID) -> list[SalesItemOption]:
         docs = await self._projections.list_items(tenant_id)
         return [
