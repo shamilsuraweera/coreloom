@@ -26,7 +26,14 @@ class Settings(BaseSettings):
     app_port: int = 8080
     secret_key: str = "change-me-to-a-long-random-secret-value"
     enabled_modules: list[str] = Field(
-        default_factory=lambda: ["master_data", "accounting", "sales", "crm", "inventory"]
+        default_factory=lambda: [
+            "master_data",
+            "accounting",
+            "sales",
+            "crm",
+            "inventory",
+            "expenses",
+        ]
     )
 
     # PostgreSQL 19 (SQLAlchemy 2.x async + psycopg)

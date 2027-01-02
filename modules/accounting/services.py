@@ -412,6 +412,112 @@ class AccountingService:
             record_audit=record_audit,
         )
 
+    async def post_expense_approved_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR Expense / CR AP journal for `expenses.expense.approved`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        expense_number = str(p["expense_number"]).strip().upper()
+        entry_number = f"EXP-{expense_number}"
+
+        async with self._pg.session() as session:
+            existing = await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+            if existing is not None:
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        requested_gl = str(p.get("gl_account_code") or "5000").strip().upper()
+        async with self._pg.session() as session:
+            found = await AccountRepository(session).get_by_codes(tenant_id, [requested_gl])
+        expense_gl = requested_gl if requested_gl in found else "5000"
+
+        entry_date = (
+            date.fromisoformat(str(p["expense_date"])) if p.get("expense_date") else date.today()
+        )
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=(
+                    f"Approved Expense {expense_number} — {p.get('description', '')}".strip()
+                ),
+                entry_date=entry_date,
+                reference=expense_number,
+                lines=[
+                    JournalLineInput(
+                        account_code=expense_gl,
+                        debit=total_amount,
+                        memo=f"{p.get('category_code', 'EXP')} {expense_number}",
+                    ),
+                    JournalLineInput(
+                        account_code="2000",
+                        credit=total_amount,
+                        memo=f"AP for {p.get('vendor_code') or 'MISC'} / {expense_number}",
+                    ),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
+    async def post_expense_paid_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR AP / CR Cash & Bank journal for `expenses.expense.paid`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        expense_number = str(p["expense_number"]).strip().upper()
+        entry_number = f"EPAY-{expense_number}"
+
+        async with self._pg.session() as session:
+            existing = await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+            if existing is not None:
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        paid_date = date.fromisoformat(str(p["paid_date"])) if p.get("paid_date") else date.today()
+        method = str(p.get("payment_method", "bank_transfer"))
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=f"Expense Payment {expense_number} ({method})",
+                entry_date=paid_date,
+                reference=expense_number,
+                lines=[
+                    JournalLineInput(
+                        account_code="2000",
+                        debit=total_amount,
+                        memo=f"Settle AP for {expense_number}",
+                    ),
+                    JournalLineInput(
+                        account_code="1000",
+                        credit=total_amount,
+                        memo=f"Paid via {method}",
+                    ),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
         docs = await self._projections.list_item_projections(tenant_id)
         return [

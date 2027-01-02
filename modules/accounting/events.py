@@ -8,6 +8,8 @@ from modules.accounting.services import JOURNAL_POSTED, AccountingService
 
 __all__ = [
     "JOURNAL_POSTED",
+    "handle_expense_approved",
+    "handle_expense_paid",
     "handle_item_created",
     "handle_partner_created",
     "handle_sales_order_invoiced",
@@ -30,3 +32,15 @@ async def handle_sales_order_invoiced(event: DomainEvent) -> None:
     """Auto-post balanced AR / Revenue double-entry journal for invoiced sales orders."""
     service = AccountingService(get_postgres_manager())
     await service.post_sales_invoice_journal(event)
+
+
+async def handle_expense_approved(event: DomainEvent) -> None:
+    """Auto-post DR Expense / CR Accounts Payable for approved expenses."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_expense_approved_journal(event)
+
+
+async def handle_expense_paid(event: DomainEvent) -> None:
+    """Auto-post DR Accounts Payable / CR Cash & Bank for paid expenses."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_expense_paid_journal(event)
