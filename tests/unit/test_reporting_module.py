@@ -100,5 +100,5 @@ def test_reporting_manifest_and_full_10_module_subscribers() -> None:
         ]
     )
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 35
+    assert registry.bind_event_subscribers(bus, strict=True) == 37
     assert "accounting.journal.posted" in bus.subscriber_map()

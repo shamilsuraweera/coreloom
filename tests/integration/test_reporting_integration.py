@@ -95,7 +95,7 @@ async def test_reporting_cqrs_financial_statements_end_to_end() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 35
+    assert registry.bind_event_subscribers(bus, strict=True) == 37
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

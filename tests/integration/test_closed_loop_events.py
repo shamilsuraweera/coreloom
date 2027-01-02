@@ -81,7 +81,7 @@ async def test_closed_loop_crm_won_and_inventory_reorder_alerts() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 30
+    assert registry.bind_event_subscribers(bus, strict=True) == 32
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

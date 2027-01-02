@@ -57,7 +57,7 @@ async def test_expenses_full_lifecycle_and_accounting_ap_cash_cycle() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 22
+    assert registry.bind_event_subscribers(bus, strict=True) == 24
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

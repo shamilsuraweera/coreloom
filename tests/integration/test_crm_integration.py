@@ -51,7 +51,7 @@ async def test_crm_lead_timeline_won_event_and_sales_revenue_sync() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 18
+    assert registry.bind_event_subscribers(bus, strict=True) == 20
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

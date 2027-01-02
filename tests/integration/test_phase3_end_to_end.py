@@ -41,7 +41,7 @@ async def test_master_data_to_accounting_event_workflow() -> None:
 
     bus = EventBus()
     bound = registry.bind_event_subscribers(bus, strict=True)
-    assert bound == 13
+    assert bound == 15
 
     # Note: bind accounting's projection handlers to the test PG/Mongo via AccountingService
     worker = OutboxRelayWorker(pg, bus, settings)

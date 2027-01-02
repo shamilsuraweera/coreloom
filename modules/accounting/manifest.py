@@ -29,6 +29,10 @@ MANIFEST = ModuleManifest(
         "credit_bills.bill.refunded": "modules.accounting.events.handle_credit_bill_refunded",
         "vendor_bills.bill.posted": "modules.accounting.events.handle_vendor_bill_posted",
         "vendor_bills.bill.paid": "modules.accounting.events.handle_vendor_bill_paid",
+        "customer_invoices.invoice.posted": (
+            "modules.accounting.events.handle_customer_invoice_posted"
+        ),
+        "customer_invoices.invoice.paid": "modules.accounting.events.handle_customer_invoice_paid",
     },
     register_routes=register_routes,
     register_ui=register_ui,

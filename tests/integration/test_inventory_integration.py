@@ -52,7 +52,7 @@ async def test_inventory_tracks_products_deducts_on_sale_and_emits_low_stock() -
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 21
+    assert registry.bind_event_subscribers(bus, strict=True) == 23
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 

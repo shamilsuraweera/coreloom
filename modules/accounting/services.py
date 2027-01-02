@@ -857,6 +857,103 @@ class AccountingService:
             record_audit=record_audit,
         )
 
+    async def post_customer_invoice_posted_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR AR / CR Revenue for `customer_invoices.invoice.posted`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        invoice_number = str(p["invoice_number"]).strip().upper()
+        entry_number = f"CINV-{invoice_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        requested_gl = str(p.get("revenue_account_code") or "4000").strip().upper()
+        async with self._pg.session() as session:
+            found = await AccountRepository(session).get_by_codes(tenant_id, [requested_gl])
+        rev_gl = requested_gl if requested_gl in found else "4000"
+
+        inv_date = (
+            date.fromisoformat(str(p["invoice_date"])) if p.get("invoice_date") else date.today()
+        )
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=(
+                    f"Customer Invoice {invoice_number} — {p.get('customer_name', '')}".strip()
+                ),
+                entry_date=inv_date,
+                reference=invoice_number,
+                lines=[
+                    JournalLineInput(account_code="1200", debit=total_amount, memo=invoice_number),
+                    JournalLineInput(account_code=rev_gl, credit=total_amount, memo=invoice_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
+    async def post_customer_invoice_paid_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR Cash / CR AR for `customer_invoices.invoice.paid`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        payment_number = str(p["payment_number"]).strip().upper()
+        entry_number = f"CPAY-{payment_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        amount = Decimal(str(p["amount"])).quantize(Decimal("0.01"))
+        if amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        pay_date = (
+            date.fromisoformat(str(p["payment_date"])) if p.get("payment_date") else date.today()
+        )
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=(
+                    f"Customer Receipt {payment_number} — {p.get('customer_name', '')}".strip()
+                ),
+                entry_date=pay_date,
+                reference=str(p.get("invoice_number", payment_number)),
+                lines=[
+                    JournalLineInput(account_code="1000", debit=amount, memo=payment_number),
+                    JournalLineInput(account_code="1200", credit=amount, memo=payment_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
         docs = await self._projections.list_item_projections(tenant_id)
         return [
