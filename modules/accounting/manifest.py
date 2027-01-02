@@ -27,6 +27,8 @@ MANIFEST = ModuleManifest(
         "purchasing.order.paid": "modules.accounting.events.handle_purchase_order_paid",
         "credit_bills.bill.issued": "modules.accounting.events.handle_credit_bill_issued",
         "credit_bills.bill.refunded": "modules.accounting.events.handle_credit_bill_refunded",
+        "vendor_bills.bill.posted": "modules.accounting.events.handle_vendor_bill_posted",
+        "vendor_bills.bill.paid": "modules.accounting.events.handle_vendor_bill_paid",
     },
     register_routes=register_routes,
     register_ui=register_ui,

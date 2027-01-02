@@ -756,6 +756,94 @@ class AccountingService:
             record_audit=record_audit,
         )
 
+    async def post_vendor_bill_posted_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR Expense / CR AP for standalone `vendor_bills.bill.posted`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        bill_number = str(p["bill_number"]).strip().upper()
+        entry_number = f"VBILL-{bill_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        bill_date = date.fromisoformat(str(p["bill_date"])) if p.get("bill_date") else date.today()
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=f"Vendor Bill {bill_number} — {p.get('vendor_name', '')}".strip(),
+                entry_date=bill_date,
+                reference=bill_number,
+                lines=[
+                    JournalLineInput(account_code="5000", debit=total_amount, memo=bill_number),
+                    JournalLineInput(account_code="2000", credit=total_amount, memo=bill_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
+    async def post_vendor_bill_paid_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR AP / CR Cash for `vendor_bills.bill.paid` (partial or full)."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        payment_number = str(p["payment_number"]).strip().upper()
+        entry_number = f"VPAY-{payment_number}"
+
+        async with self._pg.session() as session:
+            if (
+                await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+                is not None
+            ):
+                return None
+
+        amount = Decimal(str(p["amount"])).quantize(Decimal("0.01"))
+        if amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        pay_date = (
+            date.fromisoformat(str(p["payment_date"])) if p.get("payment_date") else date.today()
+        )
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=(
+                    f"Vendor Bill Payment {payment_number} — {p.get('vendor_name', '')}".strip()
+                ),
+                entry_date=pay_date,
+                reference=str(p.get("bill_number", payment_number)),
+                lines=[
+                    JournalLineInput(account_code="2000", debit=amount, memo=payment_number),
+                    JournalLineInput(account_code="1000", credit=amount, memo=payment_number),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
         docs = await self._projections.list_item_projections(tenant_id)
         return [

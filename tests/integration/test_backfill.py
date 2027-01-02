@@ -77,7 +77,7 @@ async def test_backfill_rebuilds_deleted_projections_idempotently() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 28
+    assert registry.bind_event_subscribers(bus, strict=True) == 30
     tenant_id: uuid.UUID | None = None
 
     try:

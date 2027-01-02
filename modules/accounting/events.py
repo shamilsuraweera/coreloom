@@ -18,6 +18,8 @@ __all__ = [
     "handle_purchase_order_paid",
     "handle_sales_order_invoiced",
     "handle_sales_order_paid",
+    "handle_vendor_bill_paid",
+    "handle_vendor_bill_posted",
 ]
 
 
@@ -79,3 +81,15 @@ async def handle_credit_bill_refunded(event: DomainEvent) -> None:
     """Auto-post cash refund settlement journal for refunded credit bills."""
     service = AccountingService(get_postgres_manager())
     await service.post_credit_bill_refunded_journal(event)
+
+
+async def handle_vendor_bill_posted(event: DomainEvent) -> None:
+    """Auto-post DR Operating Expenses / CR AP for standalone vendor bills."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_vendor_bill_posted_journal(event)
+
+
+async def handle_vendor_bill_paid(event: DomainEvent) -> None:
+    """Auto-post DR Accounts Payable / CR Cash for partial or full vendor bill payments."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_vendor_bill_paid_journal(event)

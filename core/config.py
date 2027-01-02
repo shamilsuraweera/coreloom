@@ -35,6 +35,7 @@ class Settings(BaseSettings):
             "expenses",
             "purchasing",
             "credit_bills",
+            "vendor_bills",
         ]
     )
 

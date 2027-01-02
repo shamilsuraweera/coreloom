@@ -80,7 +80,7 @@ async def test_sales_and_purchasing_cash_settlement_clears_ar_and_ap() -> None:
     await mongo.init(document_models=docs)
 
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 28
+    assert registry.bind_event_subscribers(bus, strict=True) == 30
     worker = OutboxRelayWorker(pg, bus, settings)
     tenant_id: uuid.UUID | None = None
 
