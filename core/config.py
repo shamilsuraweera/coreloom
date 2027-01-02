@@ -33,6 +33,7 @@ class Settings(BaseSettings):
             "crm",
             "inventory",
             "expenses",
+            "purchasing",
         ]
     )
 

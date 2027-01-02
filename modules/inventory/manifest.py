@@ -17,6 +17,7 @@ MANIFEST = ModuleManifest(
     event_subscribers={
         "master_data.item.created": "modules.inventory.events.handle_item_created",
         "sales.order.invoiced": "modules.inventory.events.handle_sales_order_invoiced",
+        "purchasing.order.received": "modules.inventory.events.handle_purchase_order_received",
     },
     register_routes=register_routes,
     register_ui=register_ui,

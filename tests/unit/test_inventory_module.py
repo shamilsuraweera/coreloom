@@ -40,7 +40,7 @@ def test_inventory_manifest_and_full_suite_subscribers() -> None:
     registry = ModuleRegistry()
     registry.discover_and_load(["master_data", "accounting", "sales", "crm", "inventory"])
     bus = EventBus()
-    assert registry.bind_event_subscribers(bus, strict=True) == 11
+    assert registry.bind_event_subscribers(bus, strict=True) == 13
     subs = bus.subscriber_map()
     assert len(subs["master_data.item.created"]) == 3
     assert len(subs["sales.order.invoiced"]) == 3

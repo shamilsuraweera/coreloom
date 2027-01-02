@@ -518,6 +518,56 @@ class AccountingService:
             record_audit=record_audit,
         )
 
+    async def post_purchase_bill_journal(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+        record_audit: bool = True,
+    ) -> JournalEntryRead | None:
+        """Idempotently post DR Expense / CR Accounts Payable for `purchasing.order.billed`."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        po_number = str(p["po_number"]).strip().upper()
+        entry_number = f"PBILL-{po_number}"
+
+        async with self._pg.session() as session:
+            existing = await JournalRepository(session).get_by_entry_number(tenant_id, entry_number)
+            if existing is not None:
+                return None
+
+        total_amount = Decimal(str(p["total_amount"])).quantize(Decimal("0.01"))
+        if total_amount <= 0:
+            return None
+
+        await self.ensure_default_chart_of_accounts(tenant_id)
+        order_date = (
+            date.fromisoformat(str(p["order_date"])) if p.get("order_date") else date.today()
+        )
+        return await self.post_journal_entry(
+            tenant_id=tenant_id,
+            data=JournalEntryCreate(
+                entry_number=entry_number,
+                description=f"Vendor Bill {po_number} — {p.get('vendor_name', '')}".strip(),
+                entry_date=order_date,
+                reference=po_number,
+                lines=[
+                    JournalLineInput(
+                        account_code="5000",
+                        debit=total_amount,
+                        memo=f"Purchase bill {po_number}",
+                    ),
+                    JournalLineInput(
+                        account_code="2000",
+                        credit=total_amount,
+                        memo=f"AP for {p.get('vendor_code', 'VEND')} / {po_number}",
+                    ),
+                ],
+            ),
+            notify=notify,
+            record_audit=record_audit,
+        )
+
     async def list_item_projections(self, tenant_id: uuid.UUID) -> list[ItemProjectionRead]:
         docs = await self._projections.list_item_projections(tenant_id)
         return [

@@ -2,7 +2,7 @@
 
 **Coreloom** is a 100% Python unified business application suite built as a **modular monolith** (Core Kernel + pluggable domain modules).
 
-It includes foundational core services and six connected business modules (`master_data`, `accounting`, `sales`, `crm`, `inventory`, and `expenses`), and is designed to grow over time into a broad suite of business applications—such as **Master Data, Accounting, Sales, CRM, Inventory, Expenses, Purchasing, HR & Payroll, Reporting, and more**—all running inside a single, cohesive, config-driven platform.
+It includes foundational core services and seven connected business modules (`master_data`, `accounting`, `sales`, `crm`, `inventory`, `expenses`, and `purchasing`), and is designed to grow over time into a broad suite of business applications—such as **Master Data, Accounting, Sales, CRM, Inventory, Expenses, Purchasing, HR & Payroll, Reporting, and more**—all running inside a single, cohesive, config-driven platform.
 
 ---
 
@@ -18,17 +18,20 @@ It includes foundational core services and six connected business modules (`mast
                                                             ├──► accounting Mongo projections (default GL accounts)
                                                             ├──► crm Mongo projections (customer/both partners)
                                                             ├──► inventory tracked stock SKUs (products only)
-                                                            └──► expenses Mongo vendor projections (vendor/both)
+                                                            ├──► expenses Mongo vendor projections (vendor/both)
+                                                            └──► purchasing Mongo projections (items + vendor/both)
   sales ──(Confirm & Invoice → sales.order.invoiced)───────────► accounting auto-posts DR 1200 AR / CR 4000·4100 Revenue
                                                             ├──► crm logs order revenue + linked lead timeline event
                                                             └──► inventory idempotently deducts product stock
+  purchasing ──(Receive Goods → purchasing.order.received)─────► inventory idempotently receives product stock
+             └──(Create Bill → purchasing.order.billed)────────► accounting auto-posts DR 5000 Expense / CR 2000 AP
   expenses ──(Approve → expenses.expense.approved)─────────────► accounting auto-posts DR 5000 Expense / CR 2000 AP
            └──(Mark Paid → expenses.expense.paid)──────────────► accounting auto-posts DR 2000 AP / CR 1000 Cash & Bank
   crm ──(Mark Won → crm.lead.won)──────────────────────────────► core_outbox_events
   inventory ──(Receipt / Adjust / Issue)───────────────────────► inventory.stock.adjusted & inventory.stock.low
   ```
 - **Polyglot Persistence:**
-  - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data—tenants, users, RBAC, catalog items/partners, sales orders, CRM leads, stock balances & movements, expense categories & approval lifecycle, double-entry financial ledgers, and `core_outbox_events`.
+  - **PostgreSQL 19** (`SQLAlchemy 2.x async` + `psycopg` + `Alembic`): Strict ACID transactional data—tenants, users, RBAC, catalog items/partners, sales orders, purchase orders, CRM leads, stock balances & movements, expense categories & approval lifecycle, double-entry financial ledgers, and `core_outbox_events`.
   - **MongoDB 9** (`PyMongo Async` + `Beanie`): Flexible/nested records—dynamic item/partner attributes, order notes/metadata, CRM activity timelines, warehouse/bin metadata, expense receipt details/itemized splits, event-synced read projections, and bounded audit snapshots.
   - **Consistency:** Transactional Outbox Pattern in PostgreSQL with `LISTEN`/`NOTIFY` wake-ups and polling fallback. No distributed 2PC.
   - **Universal IDs:** Python 3.14 native `uuid.uuid7()` across both PostgreSQL and MongoDB.
@@ -45,12 +48,13 @@ It includes foundational core services and six connected business modules (`mast
 | :--- | :--- | :--- |
 | **Core Kernel** (`core/`) | Ready | Auth (Argon2id), RBAC, tenant model, module registry, event bus/outbox worker, audit log (`.jsonl.zst` export), NiceGUI shell |
 | **Master Data** (`master_data`) | Ready | Catalog items, partners, flexible MongoDB attributes, REST API, `/master-data` UI, emits `item.created` & `partner.created` events |
-| **Accounting** (`accounting`) | Ready | Chart of accounts, balanced double-entry journals, live trial balance, MongoDB projections, auto-posts sales & expense journals, `/accounting` UI |
+| **Accounting** (`accounting`) | Ready | Chart of accounts, balanced double-entry journals, live trial balance, MongoDB projections, auto-posts sales, expense & PO bill journals, `/accounting` UI |
 | **Sales** (`sales`) | Ready | Draft sales orders from synced `master_data` projections, MongoDB order details, one-click invoicing emitting `sales.order.invoiced`, `/sales` UI |
+| **Purchasing** (`purchasing`) | Ready | Purchase orders (`draft` → `received` → `billed`), auto-receives product stock into Inventory, auto-posts vendor bills (AP) in Accounting, `/purchasing` UI |
 | **CRM** (`crm`) | Ready | Lead pipeline (`new` → `qualified` → `proposal` → `won`/`lost`), MongoDB activity timelines, emits `crm.lead.won`, syncs `master_data` customers & `sales` revenue, `/crm` UI |
-| **Inventory** (`inventory`) | Ready | ACID stock balances & movement ledger, MongoDB warehouse/bin metadata, auto-tracks `product` items, idempotent stock deduction on `sales.order.invoiced`, low-stock alerts, `/inventory` UI |
-| **Expenses** (`expenses`) | Ready | Expense categories mapped to GL accounts, `draft` → `submitted` → `approved`/`rejected` → `paid` workflow, MongoDB receipt details & itemized splits, synced `master_data` vendors, auto-posts AP accrual & cash settlement journals in Accounting, `/expenses` UI |
-| **Future Modules** | Planned | Purchasing, HR & Payroll, Reporting, and additional business apps as pluggable modules |
+| **Inventory** (`inventory`) | Ready | ACID stock balances & movement ledger, MongoDB warehouse/bin metadata, auto-tracks `product` items, idempotent receipt/deduction from Purchasing & Sales, low-stock alerts, `/inventory` UI |
+| **Expenses** (`expenses`) | Ready | Expense categories mapped to GL accounts, `draft` → `submitted` → `approved`/`rejected` → `paid` workflow, MongoDB receipt details & itemized splits, synced vendors, auto-posts AP accrual & cash settlement journals in Accounting, `/expenses` UI |
+| **Future Modules** | Planned | HR & Payroll, Reporting/Analytics, Manufacturing, and additional business apps as pluggable modules |
 
 ---
 
@@ -72,10 +76,10 @@ cp .env.example .env
 # 2. Install locked dependencies into .venv
 uv sync
 
-# 3. Run database migrations (0001 → 0007)
+# 3. Run database migrations (0001 → 0008)
 uv run alembic upgrade head
 
-# 4. Seed default tenant, RBAC permissions/roles (29 permissions), and bootstrap admin user
+# 4. Seed default tenant, RBAC permissions/roles (33 permissions), and bootstrap admin user
 uv run python -m core.seed --email admin@coreloom.local --password "your-strong-password"
 ```
 
@@ -87,6 +91,7 @@ uv run uvicorn core.main:app --host 127.0.0.1 --port 8080 --reload
 
 - **Web UI:** http://127.0.0.1:8080/ (redirects to `/login`)
   - `/master-data` — Catalog items & partners
+  - `/purchasing` — Purchase orders, goods receipt & vendor billing
   - `/inventory` — Stock balances, receipts, adjustments & movement ledger
   - `/expenses` — Expenses, approvals, categories, spend breakdown & synced vendors
   - `/crm` — Leads, pipeline stages, activity timelines & synced revenue
@@ -123,13 +128,14 @@ coreloom/
 │   ├── master_data/       # Catalog items, partners & dynamic MongoDB attributes
 │   ├── accounting/        # Chart of accounts, double-entry journals, trial balance & projections
 │   ├── sales/             # Sales orders, invoicing & Order-to-Cash integration
+│   ├── purchasing/        # Purchase orders, goods receipt & Procure-to-Pay integration
 │   ├── crm/               # Lead pipeline, MongoDB activity timelines & synced sales revenue
-│   ├── inventory/         # ACID stock balances, movement ledger & auto-deductions from sales
+│   ├── inventory/         # ACID stock balances, movement ledger & auto-receipts/deductions
 │   └── expenses/          # Expense categories, approvals, receipts & AP/cash accounting sync
-├── migrations/            # Async Alembic migrations (0001 → 0007)
+├── migrations/            # Async Alembic migrations (0001 → 0008)
 ├── tests/
 │   ├── unit/              # Boundary AST checks, kernel, RBAC, auth, audit zstd, event bus, schemas
-│   └── integration/       # Live PostgreSQL 19, MongoDB 9, outbox worker, O2C, CRM, Inventory & Expenses E2E
+│   └── integration/       # Live PostgreSQL 19, MongoDB 9, outbox worker, O2C, P2P, CRM, Inv & Exp E2E
 ├── alembic.ini
 ├── pyproject.toml         # uv deps, ruff & pytest config
 ├── uv.lock
@@ -156,9 +162,10 @@ coreloom/
 - [x] **Phase 3:** First two connected business modules (`master_data` + `accounting`) communicating strictly via domain events
 - [x] **Sales Module:** Order-to-Cash integration (`master_data` → `sales` → `accounting` auto-posted AR/Revenue journals)
 - [x] **CRM Module:** Lead pipeline, MongoDB activity timelines, `crm.lead.won` outbox event, synced `master_data` customers & `sales` revenue
-- [x] **Inventory Module:** ACID stock balances, movement ledger, MongoDB warehouse/bin metadata, idempotent stock deduction on `sales.order.invoiced`, low-stock outbox alerts
+- [x] **Inventory Module:** ACID stock balances, movement ledger, MongoDB warehouse/bin metadata, idempotent stock receipts/deductions, low-stock outbox alerts
 - [x] **Expenses Module:** Expense categories, approval/payment lifecycle, MongoDB receipt details, synced vendors, auto-posted AP accrual & cash settlement journals in Accounting
-- [ ] **Future Phases:** Expand the module ecosystem into a full suite of integrated business applications (Purchasing, HR & Payroll, Analytics, etc.)
+- [x] **Purchasing Module:** Procure-to-Pay (`master_data` → `purchasing` → `inventory` auto-receipt & `accounting` auto-posted vendor bills)
+- [ ] **Future Phases:** Expand the module ecosystem into a full suite of integrated business applications (HR & Payroll, Reporting/Analytics, etc.)
 
 ---
 

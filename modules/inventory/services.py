@@ -327,6 +327,40 @@ class InventoryService:
                 deducted += 1
         return deducted
 
+    async def handle_purchase_receipt(
+        self,
+        event: DomainEvent,
+        *,
+        notify: bool = True,
+    ) -> int:
+        """Receive stock idempotently for every `product` line on a received purchase order."""
+        p = event.payload
+        tenant_id = event.tenant_id or uuid.UUID(str(p["tenant_id"]))
+        po_number = str(p.get("po_number", ""))
+        lines = p.get("lines") or []
+        received = 0
+
+        for line in lines:
+            if str(line.get("item_type", "product")) != "product":
+                continue
+            qty = Decimal(str(line["quantity"])).quantize(Decimal("0.01"))
+            if qty <= 0:
+                continue
+            item_id = uuid.UUID(str(line["item_id"]))
+            result = await self._apply_movement(
+                tenant_id=tenant_id,
+                item_id=item_id,
+                movement_type="receipt",
+                quantity_delta=qty,
+                reference=po_number,
+                notes=f"Auto-received from PO {po_number}",
+                notify=notify,
+                idempotent_ref=True,
+            )
+            if result is not None:
+                received += 1
+        return received
+
     async def list_items(self, tenant_id: uuid.UUID, *, limit: int = 200) -> list[StockItemRead]:
         async with self._pg.session() as session:
             items = await StockItemRepository(session).list_for_tenant(tenant_id, limit=limit)

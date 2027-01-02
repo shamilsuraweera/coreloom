@@ -12,6 +12,7 @@ __all__ = [
     "handle_expense_paid",
     "handle_item_created",
     "handle_partner_created",
+    "handle_purchase_order_billed",
     "handle_sales_order_invoiced",
 ]
 
@@ -44,3 +45,9 @@ async def handle_expense_paid(event: DomainEvent) -> None:
     """Auto-post DR Accounts Payable / CR Cash & Bank for paid expenses."""
     service = AccountingService(get_postgres_manager())
     await service.post_expense_paid_journal(event)
+
+
+async def handle_purchase_order_billed(event: DomainEvent) -> None:
+    """Auto-post DR Operating Expenses / CR Accounts Payable for billed purchase orders."""
+    service = AccountingService(get_postgres_manager())
+    await service.post_purchase_bill_journal(event)
